@@ -20,6 +20,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('shelf:' + k, JSON.stringify(v)); } catch {} }
 };
 
+const HOME = { Hearts: 'Cards', 'Big Two': 'Cards', 'Gin Rummy': 'Cards', Chess: 'Board', Reversi: 'Board' };
 const App = {
   id: null, S: null, timer: null, speed: 1,
   later(fn, ms) { clearTimeout(this.timer); this.timer = setTimeout(() => { fn(); this.draw(); }, ms * this.speed); },
@@ -49,13 +50,15 @@ const App = {
   menu(root) {
     root.append(
       h('p', { className: 'mute' }, 'Pick a box. Play solo or against the computer. Your games are saved on this device where the browser allows it.'),
-      h('div', { className: 'shelf' }, Object.entries(Games).map(([id, g]) => {
-        const b = h('button', { className: 'box', type: 'button', on: () => { this.help = false; this.open(id); } },
-          h('i', {}, g.icon), h('b', {}, g.name), h('span', {}, g.blurb));
-        b.dataset.game = id;
-        b.style.setProperty('--c', g.colour);
-        return b;
-      })));
+      ...['Cards', 'Board', 'Dice and solo'].flatMap(cat => [
+        h('h2', {}, cat),
+        h('div', { className: 'shelf' }, Object.entries(Games).filter(([, g]) => (g.cat || HOME[g.name] || 'Dice and solo') === cat).map(([id, g]) => {
+          const b = h('button', { className: 'box', type: 'button', on: () => { this.help = false; this.open(id); } },
+            h('i', {}, g.icon), h('b', {}, g.name), h('span', {}, g.blurb));
+          b.dataset.game = id;
+          b.style.setProperty('--c', g.colour);
+          return b;
+        }))]));
   },
   boot() {
     document.getElementById('back').onclick = () => this.open(null);

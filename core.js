@@ -31,7 +31,8 @@ const App = {
   open(id, saved) {
     clearTimeout(this.timer);
     this.id = id;
-    this.S = id ? (saved || store.get(id) || Games[id].init()) : null;
+    const kept = id ? saved || store.get(id) : null; // drop saves from an older version of a game
+    this.S = id ? (kept && kept.ver === Games[id].ver ? kept : Games[id].init()) : null;
     this.draw();
     window.scrollTo(0, 0);
   },

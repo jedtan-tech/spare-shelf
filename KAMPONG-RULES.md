@@ -11,5 +11,7 @@ a shuffled deck of the 36 two-die results). Four players: 10 points, discard at 
 Deck (25): 14 Knights, 5 Victory Points, 2 Road Building, 2 Year of Plenty, 2 Monopoly.
 Pieces each: 5 settlements, 4 cities, 15 roads.
 
+Ports sit on the Colonist coast sides (types shuffled). Numbers use the A to R spiral from a random corner.
+
 Code: kampong-engine.js (rules), kampong-ai.js (computer), kampong.js (screen).
 Tests: `node --test tests/*.test.js`; simulations: `node tests/sim.js 200`.

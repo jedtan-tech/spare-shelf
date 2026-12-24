@@ -25,7 +25,7 @@
   };
   const hexPoints = (hx, k) => hx.v.map(v => P(hx.x + (V[v].x - hx.x) * k, hx.y + (V[v].y - hx.y) * k)).join(' ');
   function svg(S, spots) {
-    let out = `<svg viewBox="-5.5 -4.9 11 9.8" role="img" aria-label="Island map">`;
+    let out = `<svg viewBox="-5.7 -5 11.4 10" role="img" aria-label="Island map">`;
     for (const hx of HEX) out += `<polygon points="${hexPoints(hx, 1.16)}" fill="#f0dca4" stroke="#8fd0e8" stroke-width=".12"/>`;
     HEX.forEach((hx, i) => {
       const t = S.map[i];
@@ -36,9 +36,9 @@
     });
     PORT_AT.forEach((e, i) => {
       // straight out from the middle of its own coast edge, with a pier to each of the two corners it serves
-      const m = mid(e), own = HEX.find(hx => hx.v.includes(E[e].a) && hx.v.includes(E[e].b)), nx = m.x - own.x, ny = m.y - own.y, d = Math.hypot(nx, ny), x = m.x + nx / d * .72, y = m.y + ny / d * .72, g = S.ports[i];
+      const m = mid(e), own = HEX.find(hx => hx.v.includes(E[e].a) && hx.v.includes(E[e].b)), nx = m.x - own.x, ny = m.y - own.y, d = Math.hypot(nx, ny), x = m.x + nx / d * .86, y = m.y + ny / d * .86, g = S.ports[i];
       out += `<g data-port="${e}">`;
-      for (const v of [E[e].a, E[e].b]) out += `<line x1="${x}" y1="${y}" x2="${V[v].x}" y2="${V[v].y}" stroke="#7a4a1e" stroke-width=".13" stroke-linecap="round"/><circle cx="${V[v].x}" cy="${V[v].y}" r=".11" fill="#7a4a1e" stroke="#fff" stroke-width=".035"/>`;
+      for (const v of [E[e].a, E[e].b]) out += `<line x1="${x}" y1="${y}" x2="${V[v].x}" y2="${V[v].y}" stroke="#e8a53c" stroke-width=".17" stroke-dasharray=".11 .045"/><circle cx="${V[v].x}" cy="${V[v].y}" r=".11" fill="#7a4a1e" stroke="#fff" stroke-width=".035"/>`;
       out += `<circle cx="${x}" cy="${y}" r=".4" fill="${g < 0 ? '#fffdf4' : TINT[g]}" stroke="#fff" stroke-width=".07"/><text x="${x}" y="${y}" font-size=".3" text-anchor="middle">${g < 0 ? '?' : ICON[g]}</text><text x="${x}" y="${y + .27}" font-size=".22" font-weight="800" text-anchor="middle" fill="#111">${g < 0 ? '3:1' : '2:1'}</text></g>`;
     });
     S.road.forEach((o, i) => { if (o) out += line(i, COLOUR[o - 1]); });
@@ -204,9 +204,9 @@
   }
 
   Games.kampong = {
-    cat: 'Board', name: 'Island Kampong', icon: '⬡', colour: '#1f7a6d', blurb: 'Settle the hex island, build and outplay.', ver: 3, render,
-    rules: `1 opponent: first to 15 points, discard half if you hold 10 or more when a 7 is rolled, no trading between players (bank and ports only), friendly robber (a rival on 2 open points or fewer cannot be blocked or robbed) and balanced dice. 3 opponents: first to 10, discard if you hold 8 or more, with player trading and ordinary dice. Each side starts with two settlements and two roads; the second settlement collects cards. Settlement, 1 point: 🌲🧱🐑🌾 (5 each). City, 2 points: 🌾🌾🪨🪨🪨 (4 each). Road: 🌲🧱 (15 each). Development card: 🐑🌾🪨; the deck of 25 has 14 Knights, 5 Victory Points and 2 each of Road Building, Year of Plenty and Monopoly. Play one card per turn, before or after rolling, never one bought this turn. Settlements never sit next to each other. On a 7, discard half (rounded down), move the robber to a new tile and take one card from a rival there. If the bank cannot pay everyone owed a resource, nobody gets it. Longest Road (5 or more, a rival settlement breaks it) and Largest Army (3 or more Knights) are worth 2 points each. Bank trade 4:1, or 3:1 and 2:1 through your ports. You win only on your own turn.`,
-    init(o, prev) { return { ver: 3, phase: 'pick', level: prev?.level || 2 }; },
+    cat: 'Board', name: 'Island Kampong', icon: '⬡', colour: '#1f7a6d', blurb: 'Settle the hex island, build and outplay.', ver: 4, render,
+    rules: `1 opponent: first to 15 points, discard half if you hold 10 or more when a 7 is rolled, no trading between players (bank and ports only), friendly robber (a rival on 2 open points or fewer cannot be blocked or robbed) and balanced dice. 3 opponents: first to 10, discard if you hold 8 or more, with player trading and ordinary dice. Ports sit where they do on the Colonist board, with their types shuffled. Number tokens follow the rulebook's A to R spiral from a random corner. Each side starts with two settlements and two roads; the second settlement collects cards. Settlement, 1 point: 🌲🧱🐑🌾 (5 each). City, 2 points: 🌾🌾🪨🪨🪨 (4 each). Road: 🌲🧱 (15 each). Development card: 🐑🌾🪨; the deck of 25 has 14 Knights, 5 Victory Points and 2 each of Road Building, Year of Plenty and Monopoly. Play one card per turn, before or after rolling, never one bought this turn. Settlements never sit next to each other. On a 7, discard half (rounded down), move the robber to a new tile and take one card from a rival there. If the bank cannot pay everyone owed a resource, nobody gets it. Longest Road (5 or more, a rival settlement breaks it) and Largest Army (3 or more Knights) are worth 2 points each. Bank trade 4:1, or 3:1 and 2:1 through your ports. You win only on your own turn.`,
+    init(o, prev) { return { ver: 4, phase: 'pick', level: prev?.level || 2 }; },
     tick(S) {
       if (S.phase === 'pick' || S.phase === 'over' || K.actor(S) === 0) return;
       const wait = Math.max(750, ROLL_MS + 500 - (Date.now() - rolls.at));

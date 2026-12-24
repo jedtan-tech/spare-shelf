@@ -24,7 +24,21 @@ const KE = (() => {
   }));
   const mid = e => ({ x: (V[E[e].a].x + V[E[e].b].x) / 2, y: (V[E[e].a].y + V[E[e].b].y) / 2 });
   const COAST = E.map((_, i) => i).filter(i => E[i].hex === 1).sort((a, b) => Math.atan2(mid(a).y, mid(a).x) - Math.atan2(mid(b).y, mid(b).x));
-  const PORT_AT = [0,3,7,10,13,17,20,23,27].map(i => COAST[i]);
+  // ports: walking the coast clockwise from the top-left tile's north-west side, as on the Colonist board
+  const NW = COAST.findIndex(i => Math.hypot(mid(i).x - (HEX[0].x - W / 4), mid(i).y - (HEX[0].y - .75)) < .1);
+  const PORT_AT = [0,3,7,10,13,17,20,23,27].map(i => COAST[(NW + i) % COAST.length]);
+  // the rulebook's A to R number tokens, laid counter-clockwise from a corner tile in to the middle, skipping the desert
+  const TOKENS = [5,2,6,3,8,10,9,12,11,4,8,10,9,4,5,6,3,11];
+  const CORNERS = [0, 2, 7, 11, 16, 18];
+  function spiral(corner) {
+    const angle = i => Math.atan2(HEX[i].y, HEX[i].x), far = i => Math.hypot(HEX[i].x, HEX[i].y);
+    const ring = (lo, hi) => {
+      const list = HEX.map((_, i) => i).filter(i => far(i) > lo && far(i) < hi);
+      const turn = i => (angle(corner) - angle(i) + 2 * Math.PI + .01) % (2 * Math.PI); // counter-clockwise on screen
+      return list.sort((a, b) => turn(a) - turn(b));
+    };
+    return [...ring(2.5, 9), ...ring(1, 2.5), ...ring(-1, 1)];
+  }
   const ADJ = HEX.map((a, i) => HEX.map((b, j) => i !== j && Math.hypot(a.x - b.x, a.y - b.y) < W + .1 ? j : -1).filter(j => j >= 0));
 
   // ---- seeded randomness, stored in the state so a game can be replayed exactly ----
@@ -43,15 +57,13 @@ const KE = (() => {
   // ---- setup ----
   function makeMap(S) {
     const land = shuffled(S, [0,0,0,0, 2,2,2,2, 3,3,3,3, 1,1,1, 4,4,4, -1]);
-    for (;;) {
-      const nums = shuffled(S, [2,3,3,4,4,5,5,6,6,8,8,9,9,10,10,11,11,12]);
-      const map = land.map(r => ({ r, n: r < 0 ? 0 : nums.pop() }));
-      if (map.every((t, i) => (t.n !== 6 && t.n !== 8) || ADJ[i].every(j => map[j].n !== 6 && map[j].n !== 8))) return map;
-    }
+    const map = land.map(r => ({ r, n: 0 })), tokens = [...TOKENS];
+    for (const i of spiral(CORNERS[random(S, 6)])) if (map[i].r >= 0) map[i].n = tokens.shift();
+    return map;
   }
   function newGame({ n = 2, level = 2, seed = Date.now() } = {}) {
     if (n !== 2 && n !== 4) throw new Error('2 or 4 players only');
-    const S = { ver: 3, n, level, rng: seed >>> 0 };
+    const S = { ver: 4, n, level, rng: seed >>> 0 };
     const first = random(S, n), order = [...Array(n).keys()].map(i => (first + i) % n);
     Object.assign(S, { map: makeMap(S), ports: shuffled(S, [-1,-1,-1,-1,0,1,2,3,4]) });
     Object.assign(S, {
@@ -307,6 +319,6 @@ const KE = (() => {
     }
   }
 
-  return { RES, COST, DECK, LIMIT, NAME, ODDS, HEX, V, E, ADJ, PORT_AT, mid, newGame, apply, actor, duel, goal, handLimit, sum, who, owns, roadCount, can, openSite, houseSpots, roadSpots, citySpots, rate, publicPoints, points, robberSpots, victims, playable, roadLength, awards, random };
+  return { RES, COST, DECK, LIMIT, NAME, ODDS, HEX, V, E, ADJ, PORT_AT, TOKENS, CORNERS, spiral, mid, newGame, apply, actor, duel, goal, handLimit, sum, who, owns, roadCount, can, openSite, houseSpots, roadSpots, citySpots, rate, publicPoints, points, robberSpots, victims, playable, roadLength, awards, random };
 })();
 if (typeof module !== 'undefined') module.exports = KE;

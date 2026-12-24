@@ -190,3 +190,25 @@ test('random junk is refused without changing anything, or keeps the game consis
   }
 });
 test('computer-only games finish legally', () => { for (let i = 0; i < 20; i++) play(2, [3, 2], i); for (let i = 0; i < 5; i++) play(4, [1, 2, 3, 2], i); });
+test('ports sit on the same nine coast sides as the Colonist board', () => {
+  // midpoints read clockwise from the top-left tile: tile number and the side of it
+  const side = { NW: [-.433, -.75], NE: [.433, -.75], E: [.866, 0], SE: [.433, .75], SW: [-.433, .75], W: [-.866, 0] };
+  const want = [[0,'NW'], [1,'NE'], [6,'NE'], [11,'E'], [15,'SE'], [17,'SE'], [16,'SW'], [12,'W'], [3,'W']];
+  want.forEach(([h, s], i) => {
+    const m = K.mid(K.PORT_AT[i]);
+    assert(Math.hypot(m.x - K.HEX[h].x - side[s][0], m.y - K.HEX[h].y - side[s][1]) < .01, `port ${i} is not on tile ${h} ${s}`);
+  });
+});
+test('numbers follow the A to R spiral, and red numbers never touch', () => {
+  assert.deepEqual(K.TOKENS, [5,2,6,3,8,10,9,12,11,4,8,10,9,4,5,6,3,11]);
+  for (const corner of K.CORNERS) {
+    const order = K.spiral(corner);
+    assert.equal(order[0], corner); assert.equal(new Set(order).size, 19); assert.equal(order[18], 9);
+    order.slice(1, 12).forEach((h, i) => assert(K.ADJ[order[i]].includes(h), 'outer ring is continuous'));
+    for (let desert = 0; desert < 19; desert++) {
+      const n = Array(19).fill(0), tokens = [...K.TOKENS];
+      for (const i of order) if (i !== desert) n[i] = tokens.shift();
+      n.forEach((v, i) => (v === 6 || v === 8) && K.ADJ[i].forEach(j => assert(n[j] !== 6 && n[j] !== 8, `corner ${corner} desert ${desert}`)));
+    }
+  }
+});

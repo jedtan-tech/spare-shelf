@@ -23,7 +23,8 @@ const store = {
 const HOME = { Hearts: 'Cards', 'Big Two': 'Cards', 'Gin Rummy': 'Cards', Chess: 'Board', Reversi: 'Board' };
 // The familiar game each renamed one plays like, shown on its menu tile.
 const LIKE = { kampong: 'Catan', summit: "Can't Stop", reef: 'Lost Cities', stall: 'Jaipur', fence: 'Quoridor', skyline: 'Santorini', kiln: 'Azul', estates: 'Kingdomino',
-  canal: 'Railroad Ink', town: 'Cartographers', cipher: 'Turing Machine', siege: 'Regicide', moles: 'Minesweeper', stack: '2048', yacht: 'Yahtzee', vault: 'Wordle', sea: 'Battleship', four: 'Connect Four' };
+  canal: 'Railroad Ink', town: 'Cartographers', cipher: 'Turing Machine', siege: 'Regicide', moles: 'Minesweeper', stack: '2048', yacht: 'Yahtzee', vault: 'Wordle', sea: 'Battleship', four: 'Connect Four',
+  jade: 'Splendor Duel', quilt: 'Patchwork', hawker: 'Sushi Go!', notes: 'Love Letter', traits: 'Quarto', bugs: 'Hive', bridges: 'Hashi', loop: 'Slitherlink' };
 const App = {
   id: null, S: null, timer: null, speed: 1,
   later(fn, ms) { clearTimeout(this.timer); this.timer = setTimeout(() => { fn(); this.draw(); }, ms * this.speed); },

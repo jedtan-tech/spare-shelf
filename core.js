@@ -7,7 +7,7 @@ const h = (tag, props = {}, ...kids) => {
     else if (k in e && k !== 'list') e[k] = v;
     else e.setAttribute(k, v);
   }
-  e.append(...kids.flat().filter(x => x !== null && x !== undefined && x !== false));
+  e.append(...kids.flat(Infinity).filter(x => x !== null && x !== undefined && x !== false));
   return e;
 };
 const btn = (label, on, extra = '', disabled = false) =>

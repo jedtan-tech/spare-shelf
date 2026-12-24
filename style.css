@@ -188,7 +188,7 @@ h2{font:700 1.05rem Georgia,serif;margin:18px 0 8px}
 .ct-tool span{display:flex;align-items:center;justify-content:center;height:26px;font-size:1.3rem}.ct-tool svg{width:28px;height:24px}
 .ct-tool b{position:absolute;top:0;right:3px;font-size:.72rem}.ct-tool small{font-size:.5rem;font-weight:700;line-height:1.1;white-space:nowrap;letter-spacing:-.5px}
 .ct-tool.active{background:#ffd84d}.ct-tool:disabled{opacity:.5;filter:grayscale(.6)}
-@media (max-width:720px) and (orientation:landscape){.res{flex-basis:26px}.res small{display:none}.ct-tool{width:42px}.ct-tool small{font-size:.44rem}.ct-hand,.ct-tools{gap:2px}}
+@media (max-width:720px) and (orientation:landscape){.res{flex-basis:26px}.res small{display:none}.ct-tool{width:42px}.ct-tool{overflow:hidden}.ct-tool small{font-size:.38rem}.ct-hand,.ct-tools{gap:2px}}
 /* upright: same pieces, stacked */
 @media (orientation:portrait){
   .ct{grid-template:"board" minmax(0,1fr) "side" auto "bar" auto/minmax(0,1fr)}

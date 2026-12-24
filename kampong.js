@@ -4,7 +4,7 @@
   const COST = { road: [1,1,0,0,0], house: [1,1,1,1,0], city: [0,0,0,2,3], card: [0,0,1,1,1] };
   const CARD = { guard: ['Guard', 'Move the monsoon and steal'], landmark: ['Landmark', '1 point, kept hidden'], paths: ['Gotong Royong', '2 free boardwalks'], windfall: ['Windfall', 'Take any 2 goods'], corner: ['Corner the Market', 'Take all of one good'] };
   const COLOUR = ['#d6342a', '#2b4f9c', '#e8891c', '#7b3fa0'], NAME = ['You', 'Blue', 'Orange', 'Purple'];
-  const GOAL = 10, ODDS = n => n ? 6 - Math.abs(7 - n) : 0;
+  const ODDS = n => n ? 6 - Math.abs(7 - n) : 0;
 
   // ---- geometry: pointy-top hexes in rows of 3,4,5,4,3 ----
   const W = Math.sqrt(3), HEX = [], V = [], E = [];
@@ -27,6 +27,11 @@
   const COAST = E.map((_, i) => i).filter(i => E[i].hex === 1).sort((a, b) => Math.atan2(mid(a).y, mid(a).x) - Math.atan2(mid(b).y, mid(b).x));
   const PORT_AT = [0,3,7,10,13,17,20,23,27].map(i => COAST[i]);
   const ADJ = HEX.map((a, i) => HEX.map((b, j) => i !== j && Math.hypot(a.x - b.x, a.y - b.y) < W + .1 ? j : -1).filter(j => j >= 0));
+
+  // two-player rules: play to 15, no player trading, and the monsoon spares anyone still on their starting points
+  const duel = S => S.n === 2, goal = S => duel(S) ? 15 : 10;
+  const spared = (S, p, i) => duel(S) && HEX[i].v.some(v => { const b = S.built[v]; return b && b.p !== p && publicPoints(S, b.p) < 3; });
+  const targets = (S, p) => HEX.map((_, i) => i).filter(i => i !== S.monsoon && !spared(S, p, i));
 
   // ---- setup ----
   function makeMap() {
@@ -87,7 +92,7 @@
     for (let p = 0; p < S.n; p++) if (S.guards[p] >= 3 && S.army !== p && (S.army === null || S.guards[p] > S.guards[S.army])) { S.army = p; say(S, `${who(p)} now ${has_(p)} the largest guard (+2).`); }
   }
   function checkWin(S) {
-    if (S.phase === 'setup' || S.phase === 'over' || points(S, S.turn) < GOAL) return;
+    if (S.phase === 'setup' || S.phase === 'over' || points(S, S.turn) < goal(S)) return;
     S.winner = S.turn; S.phase = 'over'; say(S, S.turn ? `${who(S.turn)} reaches ${points(S, S.turn)} points and wins.` : `You reach ${points(S, 0)} points. You win!`);
   }
 
@@ -172,7 +177,7 @@
   }
   function botAccepts(S, q, give, want) { // q receives `give`, hands over `want`
     if (!want.every((n, g) => S.hand[q][g] >= n)) return false;
-    if (publicPoints(S, S.turn) >= GOAL - 2 && q !== S.turn) return false;
+    if (publicPoints(S, S.turn) >= goal(S) - 2 && q !== S.turn) return false;
     const after = S.hand[q].map((n, g) => n + give[g] - want[g]);
     return worth(S, q, after) > worth(S, q, S.hand[q]) + .12;
   }
@@ -195,7 +200,7 @@
   }
   const bestOf = (list, f) => list.map(x => [f(x), x]).sort((a, b) => b[0] - a[0])[0]?.[1];
   const hexScore = (S, p, i) => HEX[i].v.reduce((a, v) => { const b = S.built[v]; if (!b) return a; const val = ODDS(S.map[i].n) * b.level; return a + (b.p === p ? -2.5 * val : val * (1 + publicPoints(S, b.p) / 5)); }, 0);
-  const bestHex = (S, p) => bestOf(HEX.map((_, i) => i).filter(i => i !== S.monsoon), i => hexScore(S, p, i) + Math.random());
+  const bestHex = (S, p) => bestOf(targets(S, p), i => hexScore(S, p, i) + Math.random());
   const blocked = (S, p) => HEX[S.monsoon].v.some(v => S.built[v]?.p === p) && S.map[S.monsoon].n;
 
   function botAct(S) { // one visible step for the player whose turn it is
@@ -229,7 +234,7 @@
     let deal = null;
     for (let a = 0; a < 5; a++) { const k = rate(S, p, a); if (h_[a] < k) continue; for (let b = 0; b < 5; b++) { if (a === b || !S.bank[b]) continue; const v = worth(S, p, h_.map((n, g) => n - (g === a ? k : 0) + (g === b ? 1 : 0))) - worth(S, p, h_); if (v > .25 && (!deal || v > deal.v)) deal = { v, a, b }; } }
     if (deal) { bankTrade(S, deal.a, deal.b); say(S, `${who(p)} traded with the bank.`); return; }
-    if (!S.offered) {
+    if (!S.offered && !duel(S)) {
       S.offered = true;
       let best = null;
       for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) if (a !== b && h_[a]) for (const k of [1, 2]) {
@@ -240,7 +245,7 @@
       if (best) {
         const give = [0,0,0,0,0], want = [0,0,0,0,0]; give[best.a] = best.k; want[best.b] = 1;
         S.offer = { from: p, give, want };
-        if (S.hand[0][best.b] >= 1 && p !== 0 && publicPoints(S, p) < GOAL - 1) { S.phase = 'offer'; return; }
+        if (S.hand[0][best.b] >= 1 && p !== 0 && publicPoints(S, p) < goal(S) - 1) { S.phase = 'offer'; return; }
         return settleOffer(S, false);
       }
     }
@@ -283,7 +288,7 @@
 
   function render(root, S) {
     if (S.phase === 'pick') {
-      root.append(msgEl('How many opponents?'), h('div', { className: 'row' }, btn('1 opponent', () => { Object.assign(S, newGame(2)); App.draw(); }), btn('3 opponents', () => { Object.assign(S, newGame(4)); App.draw(); })));
+      root.append(msgEl('How many opponents?'), h('div', { className: 'row' }, btn('1 opponent · to 15', () => { Object.assign(S, newGame(2)); App.draw(); }), btn('3 opponents · to 10', () => { Object.assign(S, newGame(4)); App.draw(); })));
       return;
     }
     const me = S.hand[0], your = S.turn === 0, main = your && S.phase === 'main', act = f => () => { f(); App.draw(); };
@@ -291,7 +296,7 @@
     const spots = {
       vertex: your && setup && S.need === 'house' ? houseSpots(S, 0) : main && S.mode === 'house' ? houseSpots(S, 0) : main && S.mode === 'city' ? citySpots(S, 0) : null,
       road: your && setup && S.need === 'road' ? roadSpots(S, 0) : main && (S.mode === 'road' || S.free) ? roadSpots(S, 0) : null,
-      hex: your && S.phase === 'move' ? HEX.map((_, i) => i).filter(i => i !== S.monsoon) : null
+      hex: your && S.phase === 'move' ? targets(S, 0) : null
     };
     const map = h('div', { className: 'hexmap', innerHTML: svg(S, spots) });
     map.onclick = ev => {
@@ -348,20 +353,20 @@
       const some = sum(S.give) && sum(S.want) && S.give.every((n, g) => !n || !S.want[g]);
       const gi = S.give.findIndex(n => n), wi = S.want.findIndex(n => n);
       const bankOk = sum(S.want) === 1 && gi >= 0 && S.give.filter(n => n).length === 1 && S.give[gi] === rate(S, 0, gi) && gi !== wi && S.bank[wi] > 0;
-      root.append(h('div', { className: 'panel' }, h('b', {}, 'Trade'), h('div', { className: 'mute' }, `Bank rates: ${RES.map((r, g) => `${ICON[g]}${rate(S, 0, g)}:1`).join(' ')}`),
+      root.append(h('div', { className: 'panel' }, h('b', {}, duel(S) ? 'Bank and harbour trade' : 'Trade'), h('div', { className: 'mute' }, `Bank rates: ${RES.map((r, g) => `${ICON[g]}${rate(S, 0, g)}:1`).join(' ')}`),
         line('Give', S.give, g => me[g]), line('Get', S.want, () => 9),
-        h('div', { className: 'row' }, btn('Offer to players', act(() => { S.replies = [...Array(S.n).keys()].filter(q => q && botAccepts(S, q, S.give, S.want)); }), '', !some), btn('Trade with bank', act(() => { bankTrade(S, gi, wi); say(S, 'You traded with the bank.'); S.give = [0,0,0,0,0]; S.want = [0,0,0,0,0]; }), 'ghost', !bankOk)),
+        h('div', { className: 'row' }, duel(S) ? null : btn('Offer to players', act(() => { S.replies = [...Array(S.n).keys()].filter(q => q && botAccepts(S, q, S.give, S.want)); }), '', !some), btn('Trade with bank', act(() => { bankTrade(S, gi, wi); say(S, 'You traded with the bank.'); S.give = [0,0,0,0,0]; S.want = [0,0,0,0,0]; }), 'ghost', !bankOk)),
         S.replies ? h('div', { className: 'row' }, S.replies.length ? S.replies.map(q => btn(`Trade with ${who(q)}`, act(() => { swap(S, 0, q, S.give, S.want); S.give = [0,0,0,0,0]; S.want = [0,0,0,0,0]; S.replies = null; }))) : h('span', { className: 'mute' }, 'Nobody accepts that.')) : null));
     }
 
-    root.append(h('div', { className: 'panel' }, [...Array(S.n).keys()].map(p => h('div', { className: 'kplayer' }, h('i', { className: 'p' + p }), h('span', {}, `${who(p)}: ${p ? publicPoints(S, p) : points(S, 0)} pts · ${sum(S.hand[p])} goods · ${S.cards[p].length} cards · ${S.guards[p]} guards · road ${roadLength(S, p)}${S.longest === p ? ' · longest road' : ''}${S.army === p ? ' · largest guard' : ''}`))), h('div', { className: 'mute' }, `First to ${GOAL} points.`)));
+    root.append(h('div', { className: 'panel' }, [...Array(S.n).keys()].map(p => h('div', { className: 'kplayer' }, h('i', { className: 'p' + p }), h('span', {}, `${who(p)}: ${p ? publicPoints(S, p) : points(S, 0)} pts · ${sum(S.hand[p])} goods · ${S.cards[p].length} cards · ${S.guards[p]} guards · road ${roadLength(S, p)}${S.longest === p ? ' · longest road' : ''}${S.army === p ? ' · largest guard' : ''}`))), h('div', { className: 'mute' }, `First to ${goal(S)} points.${duel(S) ? ' No player trading. A player on 2 points cannot be robbed.' : ''}`)));
     if (S.phase === 'over') root.append(h('div', { className: 'row' }, btn('Play again', () => App.restart())));
   }
 
   Games.kampong = {
     cat: 'Board', name: 'Island Kampong', icon: '⬡', colour: '#1f7a6d', blurb: 'Settle the hex island, trade and build.', ver: 2,
-    lab: { newGame, botAct, settleOffer, botDiscard, discard, moveMonsoon, roll, endTurn, points, roadLength, awards, buyCard, useCard, build, V, E, HEX },
-    rules: `First to ${GOAL} points. Stilt house: 1 point (🪵🧱🐐🌾). Shophouse, an upgrade: 2 points (🌾🌾⛏️⛏️⛏️). Boardwalk: 🪵🧱. Card: 🐐🌾⛏️. Each roll pays every house on a matching tile; shophouses collect two. Houses never sit next to each other. A 7 brings the monsoon: anyone holding more than 7 goods discards half, then the roller moves the storm to block a tile and steals one good. Longest road (5 or more) and largest guard (3 or more Guard cards played) are worth 2 each. One card per turn, not on the turn you buy it. Trade with players, or with the bank at 4:1, or better through a harbour you have built on.`,
+    lab: { targets, publicPoints, newGame, botAct, settleOffer, botDiscard, discard, moveMonsoon, roll, endTurn, points, roadLength, awards, buyCard, useCard, build, V, E, HEX },
+    rules: `Against 1 opponent: first to 15, no trading between players, and the monsoon cannot go beside a player who is still on their 2 starting points. Against 3: first to 10, with trading. Stilt house: 1 point (🪵🧱🐐🌾). Shophouse, an upgrade: 2 points (🌾🌾⛏️⛏️⛏️). Boardwalk: 🪵🧱. Card: 🐐🌾⛏️. Each roll pays every house on a matching tile; shophouses collect two. Houses never sit next to each other. A 7 brings the monsoon: anyone holding more than 7 goods discards half, then the roller moves the storm to block a tile and steals one good. Longest road (5 or more) and largest guard (3 or more Guard cards played) are worth 2 each. One card per turn, not on the turn you buy it. You can also trade with the bank at 4:1, or better through a harbour you have built on.`,
     init(o, prev) { return { ver: 2, phase: 'pick', n: 0 }; },
     render,
     tick(S) { if (!['pick', 'over', 'discard', 'offer'].includes(S.phase) && S.turn !== 0) App.later(() => botAct(S), 750); }

@@ -35,9 +35,11 @@
       if (i === S.monsoon) out += `<g aria-label="robber" transform="translate(${hx.x + .5} ${hx.y + .1})"><ellipse cx="0" cy=".34" rx=".3" ry=".13" fill="#2f3238"/><path d="M-.24 .34Q-.2-.08 0-.08Q.2-.08 .24 .34Z" fill="#4a4e57" stroke="#fff" stroke-width=".04"/><circle cx="0" cy="-.2" r=".17" fill="#4a4e57" stroke="#fff" stroke-width=".04"/></g>`;
     });
     PORT_AT.forEach((e, i) => {
-      const m = mid(e), d = Math.hypot(m.x, m.y), x = m.x + m.x / d * .78, y = m.y + m.y / d * .78, g = S.ports[i];
-      for (const v of [E[e].a, E[e].b]) out += `<line x1="${x}" y1="${y}" x2="${V[v].x}" y2="${V[v].y}" stroke="#c98a3c" stroke-width=".11" stroke-dasharray=".12 .06"/>`;
-      out += `<path d="M${x - .42} ${y + .16}h.84l-.18 .26h-.48z" fill="#9a5b2a"/><path d="M${x - .3} ${y - .42}h.6v.56h-.6z" fill="#fffdf4" stroke="#c9bfa4" stroke-width=".03"/><text x="${x}" y="${y - .18}" font-size=".24" text-anchor="middle">${g < 0 ? '?' : ICON[g]}</text><text x="${x}" y="${y + .08}" font-size=".21" font-weight="700" text-anchor="middle" fill="#222">${g < 0 ? '3:1' : '2:1'}</text>`;
+      // straight out from the middle of its own coast edge, with a pier to each of the two corners it serves
+      const m = mid(e), own = HEX.find(hx => hx.v.includes(E[e].a) && hx.v.includes(E[e].b)), nx = m.x - own.x, ny = m.y - own.y, d = Math.hypot(nx, ny), x = m.x + nx / d * .72, y = m.y + ny / d * .72, g = S.ports[i];
+      out += `<g data-port="${e}">`;
+      for (const v of [E[e].a, E[e].b]) out += `<line x1="${x}" y1="${y}" x2="${V[v].x}" y2="${V[v].y}" stroke="#7a4a1e" stroke-width=".13" stroke-linecap="round"/><circle cx="${V[v].x}" cy="${V[v].y}" r=".11" fill="#7a4a1e" stroke="#fff" stroke-width=".035"/>`;
+      out += `<circle cx="${x}" cy="${y}" r=".4" fill="${g < 0 ? '#fffdf4' : TINT[g]}" stroke="#fff" stroke-width=".07"/><text x="${x}" y="${y}" font-size=".3" text-anchor="middle">${g < 0 ? '?' : ICON[g]}</text><text x="${x}" y="${y + .27}" font-size=".22" font-weight="800" text-anchor="middle" fill="#111">${g < 0 ? '3:1' : '2:1'}</text></g>`;
     });
     S.road.forEach((o, i) => { if (o) out += line(i, COLOUR[o - 1]); });
     V.forEach((vx, i) => { const b = S.built[i]; if (b) out += shape(vx.x, vx.y, b.p, b.level); });

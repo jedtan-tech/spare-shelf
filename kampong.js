@@ -1,374 +1,198 @@
-/* ---------- Island Kampong: hex-board settling and trading ---------- */
+/* Island Kampong: screen only, laid out for a sideways phone. Every tap becomes an action that the engine checks. */
 (() => {
-  const RES = ['timber', 'clay', 'goats', 'rice', 'tin'], ICON = ['🪵', '🧱', '🐐', '🌾', '⛏️'], TINT = ['#3f7d4a', '#c4673f', '#9ccc65', '#e8c54a', '#8d96a3'];
-  const COST = { road: [1,1,0,0,0], house: [1,1,1,1,0], city: [0,0,0,2,3], card: [0,0,1,1,1] };
-  const CARD = { guard: ['Guard', 'Move the monsoon and steal'], landmark: ['Landmark', '1 point, kept hidden'], paths: ['Gotong Royong', '2 free boardwalks'], windfall: ['Windfall', 'Take any 2 goods'], corner: ['Corner the Market', 'Take all of one good'] };
-  const COLOUR = ['#d6342a', '#2b4f9c', '#e8891c', '#7b3fa0'], NAME = ['You', 'Blue', 'Orange', 'Purple'];
-  const ODDS = n => n ? 6 - Math.abs(7 - n) : 0;
-
-  // ---- geometry: pointy-top hexes in rows of 3,4,5,4,3 ----
-  const W = Math.sqrt(3), HEX = [], V = [], E = [];
-  [3,4,5,4,3].forEach((len, row) => { for (let i = 0; i < len; i++) HEX.push({ x: (i - (len - 1) / 2) * W, y: (row - 2) * 1.5, v: [] }); });
-  const vid = new Map(), eid = new Map();
-  for (const hx of HEX) {
-    for (let k = 0; k < 6; k++) {
-      const a = Math.PI / 180 * (60 * k - 90), x = hx.x + Math.cos(a), y = hx.y + Math.sin(a), key = Math.round(x * 100) + ',' + Math.round(y * 100); // rounding also folds -0 into 0
-      if (!vid.has(key)) { vid.set(key, V.length); V.push({ x, y, hex: [], e: [], n: [] }); }
-      hx.v.push(vid.get(key));
-    }
-  }
-  HEX.forEach((hx, i) => hx.v.forEach((a, k) => {
-    V[a].hex.push(i);
-    const b = hx.v[(k + 1) % 6], key = Math.min(a, b) + '-' + Math.max(a, b);
-    if (!eid.has(key)) { eid.set(key, E.length); E.push({ a, b, hex: 0 }); V[a].e.push(E.length - 1); V[b].e.push(E.length - 1); V[a].n.push(b); V[b].n.push(a); }
-    E[eid.get(key)].hex++;
-  }));
-  const mid = e => ({ x: (V[E[e].a].x + V[E[e].b].x) / 2, y: (V[E[e].a].y + V[E[e].b].y) / 2 });
-  const COAST = E.map((_, i) => i).filter(i => E[i].hex === 1).sort((a, b) => Math.atan2(mid(a).y, mid(a).x) - Math.atan2(mid(b).y, mid(b).x));
-  const PORT_AT = [0,3,7,10,13,17,20,23,27].map(i => COAST[i]);
-  const ADJ = HEX.map((a, i) => HEX.map((b, j) => i !== j && Math.hypot(a.x - b.x, a.y - b.y) < W + .1 ? j : -1).filter(j => j >= 0));
-
-  // two-player rules: play to 15, no player trading, and the monsoon spares anyone still on their starting points
-  const duel = S => S.n === 2, goal = S => duel(S) ? 15 : 10;
-  const spared = (S, p, i) => duel(S) && HEX[i].v.some(v => { const b = S.built[v]; return b && b.p !== p && publicPoints(S, b.p) < 3; });
-  const targets = (S, p) => HEX.map((_, i) => i).filter(i => i !== S.monsoon && !spared(S, p, i));
-
-  // ---- setup ----
-  function makeMap() {
-    const land = shuffle([0,0,0,0, 2,2,2,2, 3,3,3,3, 1,1,1, 4,4,4, -1]);
-    for (;;) {
-      const nums = shuffle([2,3,3,4,4,5,5,6,6,8,8,9,9,10,10,11,11,12]);
-      const map = land.map(r => ({ r, n: r < 0 ? 0 : nums.pop() }));
-      if (map.every((h_, i) => (h_.n !== 6 && h_.n !== 8) || ADJ[i].every(j => map[j].n !== 6 && map[j].n !== 8))) return map;
-    }
-  }
-  function newGame(n) {
-    const map = makeMap(), first = rnd(n), order = [...Array(n).keys()].map(i => (first + i) % n);
-    return {
-      ver: 2, n, map, ports: shuffle([-1,-1,-1,-1,0,1,2,3,4]), monsoon: map.findIndex(h_ => h_.r < 0),
-      built: Array(54).fill(null), road: Array(72).fill(0), hand: Array.from({ length: n }, () => [0,0,0,0,0]), bank: [19,19,19,19,19],
-      deck: shuffle([...Array(14).fill('guard'), ...Array(5).fill('landmark'), 'paths','paths','windfall','windfall','corner','corner']),
-      cards: Array.from({ length: n }, () => []), guards: Array(n).fill(0), longest: null, army: null,
-      order: [...order, ...[...order].reverse()], step: 0, turn: order[0], round: 0, phase: 'setup', need: 'house', last: -1,
-      free: 0, played: false, offered: false, dice: null, pick: null, offer: null, replies: null, mode: null, give: [0,0,0,0,0], want: [0,0,0,0,0], disc: null, winner: null,
-      log: [order[0] === 0 ? 'You start. Tap a corner for your first stilt house.' : `${NAME[order[0]]} starts.`]
-    };
-  }
-  const say = (S, t) => { S.log.push(t); if (S.log.length > 6) S.log.shift(); };
-  const who = p => NAME[p], has_ = p => p ? 'has' : 'have';
-  const sum = a => a.reduce((x, y) => x + y, 0);
+  const K = KE, { RES, COST, ODDS, HEX, V, E, PORT_AT, mid, sum, who } = K;
+  const ICON = ['🌲', '🧱', '🐑', '🌾', '🪨'], TINT = ['#2e8b45', '#d5662f', '#97c93d', '#efc12f', '#9aa3ab'];
+  const COLOUR = ['#d6342a', '#2468d8', '#e8891c', '#7b3fa0'], LEVEL = ['Easy', 'Medium', 'Hard'];
+  const CARD = { guard: ['⚔️', 'Knight', 'Move the robber and steal'], landmark: ['🏆', 'Victory point', '1 point, kept hidden'], paths: ['🛣️', 'Road Building', '2 free roads'], windfall: ['🎁', 'Year of Plenty', 'Take any 2 cards'], corner: ['💰', 'Monopoly', 'Take all of one resource'] };
+  const ROLL_MS = 900;
   const icons = a => a.map((n, g) => ICON[g].repeat(n)).join('') || 'nothing';
+  const pretty = t => RES.reduce((s, r, g) => s.replace(new RegExp(`\\b${r}\\b`, 'g'), ICON[g]), t);
+  const zero = () => [0,0,0,0,0];
+  // choices being made on screen but not yet confirmed; not part of the game itself
+  let ui = {}, shown = null, rolls = { seen: 0, at: 0 };
+  const clear = () => ui = { mode: null, spot: null, pop: null, ask: null, give: zero(), want: zero(), drop: zero() };
+  const dispatch = (S, action) => { const why = K.apply(S, action, 0); clear(); ui.error = why; App.draw(); };
+  const act = f => () => { f(); App.draw(); };
+  const rollCount = S => S.history.filter(x => / rolled /.test(x.t)).length;
 
-  // ---- queries ----
-  const owns = (S, p, level) => V.map((_, i) => i).filter(i => S.built[i]?.p === p && (!level || S.built[i].level === level));
-  const roads = (S, p) => S.road.filter(o => o === p + 1).length;
-  const can = (S, p, c) => c.every((n, g) => S.hand[p][g] >= n);
-  const open = (S, v) => !S.built[v] && V[v].n.every(x => !S.built[x]);
-  const houseSpots = (S, p) => V.map((_, i) => i).filter(v => open(S, v) && (S.phase === 'setup' || V[v].e.some(e => S.road[e] === p + 1)));
-  const roadAt = (S, p, e) => !S.road[e] && [E[e].a, E[e].b].some(v => S.built[v]?.p === p || (!S.built[v] && V[v].e.some(x => S.road[x] === p + 1)));
-  const roadSpots = (S, p) => roads(S, p) >= 15 ? [] : E.map((_, i) => i).filter(e => S.phase === 'setup' ? !S.road[e] && (E[e].a === S.last || E[e].b === S.last) : roadAt(S, p, e));
-  const citySpots = (S, p) => owns(S, p, 2).length >= 4 ? [] : owns(S, p, 1);
-  const canHouse = (S, p) => owns(S, p, 1).length < 5 && houseSpots(S, p).length > 0;
-  const rate = (S, p, g) => { let best = 4; PORT_AT.forEach((e, i) => { if ([E[e].a, E[e].b].some(v => S.built[v]?.p === p)) { if (S.ports[i] === g) best = 2; else if (S.ports[i] < 0) best = Math.min(best, 3); } }); return best; };
-  const hidden = (S, p) => S.cards[p].filter(c => c.t === 'landmark').length;
-  const publicPoints = (S, p) => owns(S, p).reduce((a, v) => a + S.built[v].level, 0) + (S.longest === p ? 2 : 0) + (S.army === p ? 2 : 0);
-  const points = (S, p) => publicPoints(S, p) + hidden(S, p);
-
-  function roadLength(S, p) {
-    let best = 0; const used = new Set();
-    const walk = (v, len, start) => {
-      best = Math.max(best, len);
-      if (!start && S.built[v] && S.built[v].p !== p) return;
-      for (const e of V[v].e) if (S.road[e] === p + 1 && !used.has(e)) { used.add(e); walk(E[e].a === v ? E[e].b : E[e].a, len + 1, false); used.delete(e); }
-    };
-    V.forEach((_, v) => walk(v, 0, true));
-    return best;
-  }
-  function awards(S) {
-    const len = [...Array(S.n).keys()].map(p => roadLength(S, p)), top = Math.max(...len), before = S.longest;
-    if (top < 5) S.longest = null;
-    else if (S.longest === null || len[S.longest] < top) { const lead = len.map((l, p) => l === top ? p : -1).filter(p => p >= 0); S.longest = lead.length === 1 ? lead[0] : null; }
-    if (S.longest !== before && S.longest !== null) say(S, `${who(S.longest)} now ${has_(S.longest)} the longest road (+2).`);
-    for (let p = 0; p < S.n; p++) if (S.guards[p] >= 3 && S.army !== p && (S.army === null || S.guards[p] > S.guards[S.army])) { S.army = p; say(S, `${who(p)} now ${has_(p)} the largest guard (+2).`); }
-  }
-  function checkWin(S) {
-    if (S.phase === 'setup' || S.phase === 'over' || points(S, S.turn) < goal(S)) return;
-    S.winner = S.turn; S.phase = 'over'; say(S, S.turn ? `${who(S.turn)} reaches ${points(S, S.turn)} points and wins.` : `You reach ${points(S, 0)} points. You win!`);
-  }
-
-  // ---- actions ----
-  const pay = (S, p, c) => c.forEach((n, g) => { S.hand[p][g] -= n; S.bank[g] += n; });
-  const gain = (S, p, g, n = 1) => { const k = Math.min(n, S.bank[g]); S.bank[g] -= k; S.hand[p][g] += k; return k; };
-  function setupHouse(S, v) {
-    const p = S.turn; S.built[v] = { p, level: 1 }; S.last = v; S.need = 'road';
-    if (S.step >= S.n) for (const i of V[v].hex) if (S.map[i].r >= 0) gain(S, p, S.map[i].r);
-  }
-  function setupRoad(S, e) {
-    S.road[e] = S.turn + 1; S.step++; S.need = 'house';
-    if (S.step >= S.order.length) { S.turn = S.order[0]; S.phase = 'roll'; say(S, S.turn ? `${who(S.turn)} rolls first.` : 'Your turn. Roll the dice.'); }
-    else S.turn = S.order[S.step];
-  }
-  function build(S, kind, at) {
-    const p = S.turn;
-    if (kind === 'road') { if (S.free) S.free--; else pay(S, p, COST.road); S.road[at] = p + 1; if (S.free && !roadSpots(S, p).length) S.free = 0; }
-    else if (kind === 'house') { pay(S, p, COST.house); S.built[at] = { p, level: 1 }; say(S, `${who(p)} built a stilt house.`); }
-    else { pay(S, p, COST.city); S.built[at].level = 2; say(S, `${who(p)} raised a shophouse.`); }
-    S.mode = null; awards(S); checkWin(S);
-  }
-  function buyCard(S) { const p = S.turn; pay(S, p, COST.card); S.cards[p].push({ t: S.deck.pop(), at: S.round }); say(S, `${who(p)} bought a card.`); checkWin(S); }
-  const playable = (S, p, t) => !S.played && S.cards[p].some(c => c.t === t && c.at < S.round);
-  function useCard(S, t) {
-    const p = S.turn; S.cards[p].splice(S.cards[p].findIndex(c => c.t === t && c.at < S.round), 1); S.played = true;
-    say(S, `${who(p)} played ${CARD[t][0]}.`);
-    if (t === 'guard') { S.guards[p]++; awards(S); S.back = S.phase; S.phase = 'move'; checkWin(S); }
-    else if (t === 'paths') S.free = Math.min(2, 15 - roads(S, p), roadSpots(S, p).length ? 2 : 0);
-  }
-  function takeAll(S, g) { const p = S.turn; let got = 0; for (let q = 0; q < S.n; q++) if (q !== p) { got += S.hand[q][g]; S.hand[q][g] = 0; } S.hand[p][g] += got; say(S, `${who(p)} cornered ${RES[g]}: ${got} taken.`); }
-  function roll(S, forced) {
-    const d = forced || [1 + rnd(6), 1 + rnd(6)], n = d[0] + d[1], p = S.turn; S.dice = d;
-    if (n === 7) {
-      say(S, `${who(p)} rolled 7. Monsoon!`);
-      S.back = 'main';
-      for (let q = 1; q < S.n; q++) if (sum(S.hand[q]) > 7) botDiscard(S, q);
-      if (sum(S.hand[0]) > 7) { S.disc = [0,0,0,0,0]; S.phase = 'discard'; } else S.phase = 'move';
-      return;
-    }
-    const due = RES.map(() => Array(S.n).fill(0));
-    S.map.forEach((hx, i) => { if (hx.n !== n || i === S.monsoon) return; for (const v of HEX[i].v) if (S.built[v]) due[hx.r][S.built[v].p] += S.built[v].level; });
-    const got = Array.from({ length: S.n }, () => [0,0,0,0,0]);
-    due.forEach((list, g) => { const claimers = list.filter(x => x).length; if (sum(list) > S.bank[g] && claimers > 1) return; list.forEach((k, q) => { if (k) got[q][g] += gain(S, q, g, k); }); });
-    say(S, `${who(p)} rolled ${n}. ` + (got.map((a, q) => sum(a) ? `${who(q)} +${icons(a)}` : '').filter(Boolean).join(', ') || 'Nobody collects.'));
-    S.phase = 'main';
-  }
-  function discard(S, q, drop) { drop.forEach((n, g) => { S.hand[q][g] -= n; S.bank[g] += n; }); say(S, `${who(q)} lost ${sum(drop)} goods to the flood.`); }
-  function botDiscard(S, q) {
-    const h_ = [...S.hand[q]], drop = [0,0,0,0,0];
-    for (let k = sum(h_) >> 1; k > 0; k--) { const g = [0,1,2,3,4].filter(x => h_[x]).sort((a, b) => worth(S, q, minus(h_, b)) - worth(S, q, minus(h_, a)))[0]; h_[g]--; drop[g]++; }
-    discard(S, q, drop);
-  }
-  const minus = (a, g) => a.map((n, i) => i === g ? n - 1 : n);
-  const victims = (S, p, i) => [...new Set(HEX[i].v.map(v => S.built[v]?.p).filter(q => q !== undefined && q !== p && sum(S.hand[q])))];
-  function moveMonsoon(S, i) {
-    S.monsoon = i; const list = victims(S, S.turn, i);
-    if (list.length > 1) { S.phase = 'steal'; S.pick = list; }
-    else { if (list.length) steal(S, list[0]); else S.phase = S.back; }
-  }
-  function steal(S, q) {
-    const p = S.turn, pool = S.hand[q].flatMap((n, g) => Array(n).fill(g)), g = pool[rnd(pool.length)];
-    S.hand[q][g]--; S.hand[p][g]++; say(S, `${who(p)} stole ${p === 0 || q === 0 ? ICON[g] : 'a card'} from ${q ? who(q) : 'you'}.`); S.phase = S.back; S.pick = null;
-  }
-  function bankTrade(S, give, want) { const p = S.turn, k = rate(S, p, give); S.hand[p][give] -= k; S.bank[give] += k; gain(S, p, want); }
-  function swap(S, a, b, give, want) { give.forEach((n, g) => { S.hand[a][g] -= n; S.hand[b][g] += n; }); want.forEach((n, g) => { S.hand[b][g] -= n; S.hand[a][g] += n; }); say(S, `${who(a)} traded ${icons(give)} for ${icons(want)} with ${b ? who(b) : 'you'}.`); }
-  function endTurn(S) { S.turn = (S.turn + 1) % S.n; S.round++; S.phase = 'roll'; S.played = false; S.offered = false; S.free = 0; S.mode = null; S.replies = null; S.give = [0,0,0,0,0]; S.want = [0,0,0,0,0]; checkWin(S); }
-
-  // ---- computer players ----
-  const vValue = (S, p, v) => {
-    const mine = new Set(owns(S, p).flatMap(x => V[x].hex.map(i => S.map[i].r)));
-    let n = V[v].hex.reduce((a, i) => { const hx = S.map[i]; return hx.r < 0 ? a : a + ODDS(hx.n) * (mine.has(hx.r) ? 1 : 1.35) * (hx.r === 4 ? .9 : 1); }, 0);
-    PORT_AT.forEach(e => { if (E[e].a === v || E[e].b === v) n += 1; });
-    return n;
-  };
-  // how useful a hand is toward the things this player could build
-  function worth(S, p, h_) {
-    const goals = [[COST.city, owns(S, p, 1).length && owns(S, p, 2).length < 4 ? 3 : 0], [COST.house, canHouse(S, p) ? 3.2 : 1.4], [COST.road, canHouse(S, p) || roads(S, p) >= 15 ? .5 : 1.6], [COST.card, S.deck.length ? 1.3 : 0]];
-    let v = sum(h_) * .04;
-    for (const [c, weight] of goals) { const need = sum(c), got = c.reduce((a, n, g) => a + Math.min(n, h_[g]), 0); v += weight * (got / need) ** 2; }
-    return v;
-  }
-  function botAccepts(S, q, give, want) { // q receives `give`, hands over `want`
-    if (!want.every((n, g) => S.hand[q][g] >= n)) return false;
-    if (publicPoints(S, S.turn) >= goal(S) - 2 && q !== S.turn) return false;
-    const after = S.hand[q].map((n, g) => n + give[g] - want[g]);
-    return worth(S, q, after) > worth(S, q, S.hand[q]) + .12;
-  }
-  // first boardwalk on the shortest route to the most attractive free corner
-  function roadPlan(S, p) {
-    const start = V.map((_, v) => v).filter(v => S.built[v]?.p === p || V[v].e.some(e => S.road[e] === p + 1));
-    const seen = new Map(start.map(v => [v, { d: 0, first: null }])), q = [...start];
-    let best = null;
-    while (q.length) {
-      const v = q.shift(), at = seen.get(v);
-      if (at.d && open(S, v)) { const s = vValue(S, p, v) / (at.d + .5); if (!best || s > best.s) best = { s, e: at.first, d: at.d }; }
-      if (at.d >= 4 || (S.built[v] && S.built[v].p !== p)) continue;
-      for (const e of V[v].e) {
-        if (S.road[e] && S.road[e] !== p + 1) continue;
-        const u = E[e].a === v ? E[e].b : E[e].a, step = S.road[e] ? 0 : 1;
-        if (!seen.has(u)) { seen.set(u, { d: at.d + step, first: at.first ?? (step ? e : null) }); q.push(u); }
-      }
-    }
-    return best && best.e !== null && roadSpots(S, p).includes(best.e) ? best.e : null;
-  }
-  const bestOf = (list, f) => list.map(x => [f(x), x]).sort((a, b) => b[0] - a[0])[0]?.[1];
-  const hexScore = (S, p, i) => HEX[i].v.reduce((a, v) => { const b = S.built[v]; if (!b) return a; const val = ODDS(S.map[i].n) * b.level; return a + (b.p === p ? -2.5 * val : val * (1 + publicPoints(S, b.p) / 5)); }, 0);
-  const bestHex = (S, p) => bestOf(targets(S, p), i => hexScore(S, p, i) + Math.random());
-  const blocked = (S, p) => HEX[S.monsoon].v.some(v => S.built[v]?.p === p) && S.map[S.monsoon].n;
-
-  function botAct(S) { // one visible step for the player whose turn it is
-    const p = S.turn;
-    if (S.phase === 'setup') {
-      if (S.need === 'house') setupHouse(S, bestOf(houseSpots(S, p), v => vValue(S, p, v) + Math.random()));
-      else setupRoad(S, bestOf(roadSpots(S, p), e => { const u = E[e].a === S.last ? E[e].b : E[e].a; return Math.max(...V[u].n.filter(x => x !== S.last && open(S, x)).map(x => vValue(S, p, x)), 0) + Math.random(); }));
-      return;
-    }
-    if (S.phase === 'move') return moveMonsoon(S, bestHex(S, p));
-    if (S.phase === 'steal') return steal(S, bestOf(S.pick, q => publicPoints(S, q) * 10 + sum(S.hand[q])));
-    if (S.phase === 'roll') {
-      if (playable(S, p, 'guard') && (blocked(S, p) || (S.guards[p] >= 2 && S.army !== p))) return useCard(S, 'guard');
-      return roll(S);
-    }
-    if (S.phase !== 'main') return;
-    const h_ = S.hand[p];
-    if (S.free) { const e = roadPlan(S, p) ?? bestOf(roadSpots(S, p), () => Math.random()); if (e === undefined) S.free = 0; else build(S, 'road', e); return; }
-    if (citySpots(S, p).length && can(S, p, COST.city)) return build(S, 'city', bestOf(citySpots(S, p), v => vValue(S, p, v)));
-    if (canHouse(S, p) && can(S, p, COST.house)) return build(S, 'house', bestOf(houseSpots(S, p), v => vValue(S, p, v)));
-    if (playable(S, p, 'guard')) return useCard(S, 'guard');
-    if (playable(S, p, 'paths') && roadSpots(S, p).length) return useCard(S, 'paths');
-    if (playable(S, p, 'windfall')) { useCard(S, 'windfall'); for (let k = 0; k < 2; k++) { const g = bestOf([0,1,2,3,4].filter(x => S.bank[x]), x => worth(S, p, minus(S.hand[p], x).map((n, i) => i === x ? n + 2 : n))); gain(S, p, g); } return; }
-    if (playable(S, p, 'corner')) { const g = bestOf([0,1,2,3,4], x => S.hand.reduce((a, hh, q) => a + (q === p ? 0 : hh[x]), 0)); if (S.hand.reduce((a, hh, q) => a + (q === p ? 0 : hh[g]), 0) >= 3) { useCard(S, 'corner'); return takeAll(S, g); } }
-    const plan = roads(S, p) < 15 && can(S, p, COST.road) ? roadPlan(S, p) : null;
-    if (plan !== null && !canHouse(S, p)) return build(S, 'road', plan);
-    // chase the longest road when it is within reach
-    if (can(S, p, COST.road) && S.longest !== p && roadLength(S, p) >= 4 && sum(h_) > 4) { const e = bestOf(roadSpots(S, p), x => { S.road[x] = p + 1; const l = roadLength(S, p); S.road[x] = 0; return l + Math.random(); }); if (e !== undefined) return build(S, 'road', e); }
-    if (S.deck.length && can(S, p, COST.card) && (!canHouse(S, p) || sum(h_) > 5)) return buyCard(S);
-    // bank or harbour trade when it clearly helps
-    let deal = null;
-    for (let a = 0; a < 5; a++) { const k = rate(S, p, a); if (h_[a] < k) continue; for (let b = 0; b < 5; b++) { if (a === b || !S.bank[b]) continue; const v = worth(S, p, h_.map((n, g) => n - (g === a ? k : 0) + (g === b ? 1 : 0))) - worth(S, p, h_); if (v > .25 && (!deal || v > deal.v)) deal = { v, a, b }; } }
-    if (deal) { bankTrade(S, deal.a, deal.b); say(S, `${who(p)} traded with the bank.`); return; }
-    if (!S.offered && !duel(S)) {
-      S.offered = true;
-      let best = null;
-      for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) if (a !== b && h_[a]) for (const k of [1, 2]) {
-        if (h_[a] < k) continue;
-        const v = worth(S, p, h_.map((n, g) => n - (g === a ? k : 0) + (g === b ? 1 : 0))) - worth(S, p, h_) - k * .05;
-        if (v > .2 && (!best || v > best.v)) best = { v, a, b, k };
-      }
-      if (best) {
-        const give = [0,0,0,0,0], want = [0,0,0,0,0]; give[best.a] = best.k; want[best.b] = 1;
-        S.offer = { from: p, give, want };
-        if (S.hand[0][best.b] >= 1 && p !== 0 && publicPoints(S, p) < goal(S) - 1) { S.phase = 'offer'; return; }
-        return settleOffer(S, false);
-      }
-    }
-    say(S, `${who(p)} ended the turn.`); endTurn(S);
-  }
-  function settleOffer(S, accepted) {
-    const { from, give, want } = S.offer;
-    if (accepted) swap(S, from, 0, give, want);
-    else { const q = [...Array(S.n).keys()].find(x => x && x !== from && botAccepts(S, x, give, want)); if (q !== undefined) swap(S, from, q, give, want); }
-    S.offer = null; S.phase = 'main';
-  }
-
-  // ---- drawing ----
+  // ---- board ----
   const P = (x, y) => `${x.toFixed(3)},${y.toFixed(3)}`;
+  const HOUSE = [[-.24,.22],[-.24,-.08],[0,-.3],[.24,-.08],[.24,.22]], CITY = [[-.4,.26],[-.4,-.14],[-.2,-.38],[0,-.14],[0,-.02],[.38,-.02],[.38,.26]];
+  const shape = (x, y, p, level, extra = '') => `<polygon points="${(level === 1 ? HOUSE : CITY).map(([a, b]) => P(x + a, y + b)).join(' ')}" fill="${COLOUR[p]}" stroke="#fff" stroke-width=".065" stroke-linejoin="round" ${extra}/>`;
+  const line = (e, colour, extra = '') => {
+    const a = V[E[e].a], b = V[E[e].b], at = t => [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t], [x1, y1] = at(.1), [x2, y2] = at(.9);
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width=".23" stroke-linecap="round" ${extra}/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${colour}" stroke-width=".15" stroke-linecap="round" ${extra}/>`;
+  };
+  const hexPoints = (hx, k) => hx.v.map(v => P(hx.x + (V[v].x - hx.x) * k, hx.y + (V[v].y - hx.y) * k)).join(' ');
   function svg(S, spots) {
-    let out = `<svg viewBox="-5.4 -4.85 10.8 9.7" role="img" aria-label="Island map">`;
+    let out = `<svg viewBox="-5.5 -4.9 11 9.8" role="img" aria-label="Island map">`;
+    for (const hx of HEX) out += `<polygon points="${hexPoints(hx, 1.16)}" fill="#f0dca4" stroke="#8fd0e8" stroke-width=".12"/>`;
     HEX.forEach((hx, i) => {
       const t = S.map[i];
-      out += `<polygon points="${hx.v.map(v => P(V[v].x, V[v].y)).join(' ')}" fill="${t.r < 0 ? '#e6d3a3' : TINT[t.r]}" stroke="#f3e6c2" stroke-width=".09"/>`;
-      out += `<text x="${hx.x}" y="${hx.y - .3}" font-size=".5" text-anchor="middle">${t.r < 0 ? '🏝️' : ICON[t.r]}</text>`;
-      if (t.n) { const hot = ODDS(t.n) === 5; out += `<circle cx="${hx.x}" cy="${hx.y + .2}" r=".36" fill="#fffdf8"/><text x="${hx.x}" y="${hx.y + .28}" font-size=".38" font-weight="800" text-anchor="middle" fill="${hot ? '#c2241c' : '#222'}">${t.n}</text><text x="${hx.x}" y="${hx.y + .48}" font-size=".22" text-anchor="middle" fill="${hot ? '#c2241c' : '#555'}">${'•'.repeat(ODDS(t.n))}</text>`; }
-      if (i === S.monsoon) out += `<circle cx="${hx.x + .42}" cy="${hx.y - .05}" r=".28" fill="#2a2f3a"/><text x="${hx.x + .42}" y="${hx.y + .07}" font-size=".34" text-anchor="middle">🌀</text>`;
+      out += `<polygon points="${hexPoints(hx, .97)}" fill="${t.r < 0 ? '#dcc98d' : TINT[t.r]}" stroke="#fbeec2" stroke-width=".07"/>`;
+      out += `<text x="${hx.x}" y="${hx.y - .28}" font-size=".55" text-anchor="middle">${t.r < 0 ? '🌵' : ICON[t.r]}</text>`;
+      if (t.n) { const hot = ODDS(t.n) === 5; out += `<rect x="${hx.x - .34}" y="${hx.y - .1}" width=".68" height=".64" rx=".1" fill="#f4f1e8"/><text x="${hx.x}" y="${hx.y + .28}" font-size=".41" font-weight="800" text-anchor="middle" fill="${hot ? '#c2241c' : '#1f3d22'}">${t.n}</text><text x="${hx.x}" y="${hx.y + .47}" font-size=".22" text-anchor="middle" fill="${hot ? '#c2241c' : '#1f3d22'}">${'•'.repeat(ODDS(t.n))}</text>`; }
+      if (i === S.monsoon) out += `<g aria-label="robber" transform="translate(${hx.x + .5} ${hx.y + .1})"><ellipse cx="0" cy=".34" rx=".3" ry=".13" fill="#2f3238"/><path d="M-.24 .34Q-.2-.08 0-.08Q.2-.08 .24 .34Z" fill="#4a4e57" stroke="#fff" stroke-width=".04"/><circle cx="0" cy="-.2" r=".17" fill="#4a4e57" stroke="#fff" stroke-width=".04"/></g>`;
     });
     PORT_AT.forEach((e, i) => {
-      const m = mid(e), d = Math.hypot(m.x, m.y), x = m.x + m.x / d * .7, y = m.y + m.y / d * .7, g = S.ports[i];
-      for (const v of [E[e].a, E[e].b]) out += `<line x1="${x}" y1="${y}" x2="${V[v].x}" y2="${V[v].y}" stroke="#fff" stroke-width=".05" stroke-dasharray=".1 .08"/>`;
-      out += `<circle cx="${x}" cy="${y}" r=".37" fill="#fffdf8"/><text x="${x}" y="${y - .02}" font-size=".28" text-anchor="middle">${g < 0 ? '?' : ICON[g]}</text><text x="${x}" y="${y + .27}" font-size=".24" font-weight="700" text-anchor="middle" fill="#222">${g < 0 ? '3:1' : '2:1'}</text>`;
+      const m = mid(e), d = Math.hypot(m.x, m.y), x = m.x + m.x / d * .78, y = m.y + m.y / d * .78, g = S.ports[i];
+      for (const v of [E[e].a, E[e].b]) out += `<line x1="${x}" y1="${y}" x2="${V[v].x}" y2="${V[v].y}" stroke="#c98a3c" stroke-width=".11" stroke-dasharray=".12 .06"/>`;
+      out += `<path d="M${x - .42} ${y + .16}h.84l-.18 .26h-.48z" fill="#9a5b2a"/><path d="M${x - .3} ${y - .42}h.6v.56h-.6z" fill="#fffdf4" stroke="#c9bfa4" stroke-width=".03"/><text x="${x}" y="${y - .18}" font-size=".24" text-anchor="middle">${g < 0 ? '?' : ICON[g]}</text><text x="${x}" y="${y + .08}" font-size=".21" font-weight="700" text-anchor="middle" fill="#222">${g < 0 ? '3:1' : '2:1'}</text>`;
     });
-    E.forEach((ed, i) => { const o = S.road[i]; if (!o) return; const a = V[ed.a], b = V[ed.b], at = t => P(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t).split(','); const [x1, y1] = at(.12), [x2, y2] = at(.88); out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width=".22" stroke-linecap="round"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${COLOUR[o-1]}" stroke-width=".14" stroke-linecap="round"/>`; });
-    V.forEach((vx, i) => {
-      const b = S.built[i]; if (!b) return;
-      const shape = b.level === 1 ? [[-.22,.2],[-.22,-.06],[0,-.28],[.22,-.06],[.22,.2]] : [[-.36,.24],[-.36,-.12],[-.18,-.34],[0,-.12],[0,-.02],[.34,-.02],[.34,.24]];
-      out += `<polygon points="${shape.map(([x, y]) => P(vx.x + x, vx.y + y)).join(' ')}" fill="${COLOUR[b.p]}" stroke="#fff" stroke-width=".06"/>`;
-    });
-    if (spots.road) for (const e of spots.road) { const a = V[E[e].a], b = V[E[e].b], m = mid(e); out += `<g data-road="${e}" class="spot" role="button" aria-label="boardwalk spot ${e}"><line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="transparent" stroke-width=".55"/><circle cx="${m.x}" cy="${m.y}" r=".2" fill="#fff" stroke="#222" stroke-width=".05"/></g>`; }
-    if (spots.vertex) for (const v of spots.vertex) out += `<g data-v="${v}" class="spot" role="button" aria-label="corner ${v}"><circle cx="${V[v].x}" cy="${V[v].y}" r=".42" fill="transparent"/><circle cx="${V[v].x}" cy="${V[v].y}" r=".24" fill="#fff" fill-opacity=".85" stroke="#222" stroke-width=".06"/></g>`;
-    if (spots.hex) for (const i of spots.hex) out += `<g data-hex="${i}" class="spot" role="button" aria-label="tile ${i}"><circle cx="${HEX[i].x}" cy="${HEX[i].y}" r=".72" fill="#ffffff22" stroke="#fff" stroke-width=".08" stroke-dasharray=".2 .14"/></g>`;
+    S.road.forEach((o, i) => { if (o) out += line(i, COLOUR[o - 1]); });
+    V.forEach((vx, i) => { const b = S.built[i]; if (b) out += shape(vx.x, vx.y, b.p, b.level); });
+    for (const e of spots.road || []) { const a = V[E[e].a], b = V[E[e].b], m = mid(e); out += `<g data-road="${e}" class="spot" role="button" aria-label="road spot ${e}"><line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="transparent" stroke-width=".6"/>${ui.spot === e ? line(e, COLOUR[0]) : `<circle cx="${m.x}" cy="${m.y}" r=".21" fill="#fff" stroke="#222" stroke-width=".05"/>`}</g>`; }
+    for (const v of spots.vertex || []) out += `<g data-v="${v}" class="spot" role="button" aria-label="corner ${v}"><circle cx="${V[v].x}" cy="${V[v].y}" r=".45" fill="transparent"/>${ui.spot === v ? shape(V[v].x, V[v].y, 0, ui.mode === 'city' ? 2 : 1) : `<circle cx="${V[v].x}" cy="${V[v].y}" r=".25" fill="#fff" fill-opacity=".9" stroke="#222" stroke-width=".06"/>`}</g>`;
+    for (const i of spots.hex || []) out += `<g data-hex="${i}" class="spot" role="button" aria-label="tile ${i}"><circle cx="${HEX[i].x}" cy="${HEX[i].y}" r=".74" fill="${ui.spot === i ? '#00000066' : '#ffffff1f'}" stroke="#fff" stroke-width=".08" stroke-dasharray=".2 .14"/></g>`;
     return out + '</svg>';
   }
 
+  // ---- dice ----
+  const PIPS = { 1: [4], 2: [2,6], 3: [2,4,6], 4: [0,2,6,8], 5: [0,2,4,6,8], 6: [0,2,3,5,6,8] };
+  const END = { 1: 'rotateY(0deg)', 6: 'rotateY(180deg)', 2: 'rotateY(-90deg)', 5: 'rotateY(90deg)', 3: 'rotateX(-90deg)', 4: 'rotateX(90deg)' };
+  function die(value, elapsed, which) {
+    const cube = h('div', { className: 'cube' + (elapsed < ROLL_MS ? ' rolling' + which : '') }, [1,2,3,4,5,6].map(f => h('div', { className: 'face f' + f }, [0,1,2,3,4,5,6,7,8].map(c => h('i', { className: PIPS[f].includes(c) ? 'on' : '' })))));
+    cube.style.setProperty('--end', END[value]);
+    cube.style.transform = END[value];
+    cube.style.animationDelay = `-${elapsed}ms`; // a redraw in mid-roll carries on where it was
+    const box = h('div', { className: 'die3d' }, cube); box.dataset.value = value; return box;
+  }
+
+  function pickScreen(root, S) {
+    const level = S.level || 2;
+    root.append(msgEl('New game'), h('p', { className: 'mute' }, 'Turn your phone sideways to play. Switch off rotation lock if the screen does not turn.'),
+      h('div', { className: 'row' }, LEVEL.map((n, i) => btn(n, () => { S.level = i + 1; App.draw(); }, level === i + 1 ? '' : 'ghost'))),
+      h('div', { className: 'row' }, btn('1 opponent · to 15', () => { Object.assign(S, K.newGame({ n: 2, level })); clear(); App.draw(); }), btn('3 opponents · to 10', () => { Object.assign(S, K.newGame({ n: 4, level })); clear(); App.draw(); })));
+  }
+
   function render(root, S) {
-    if (S.phase === 'pick') {
-      root.append(msgEl('How many opponents?'), h('div', { className: 'row' }, btn('1 opponent · to 15', () => { Object.assign(S, newGame(2)); App.draw(); }), btn('3 opponents · to 10', () => { Object.assign(S, newGame(4)); App.draw(); })));
-      return;
+    if (S.phase === 'pick') return pickScreen(root, S);
+    if (shown !== S) { clear(); shown = S; rolls = { seen: rollCount(S), at: 0 }; }
+    const count = rollCount(S); if (count !== rolls.seen) rolls = { seen: count, at: Date.now() };
+    const me = S.hand[0], mine = K.actor(S) === 0, main = mine && S.phase === 'main', setup = S.phase === 'setup';
+
+    // which spots can be tapped, and what tapping them means
+    let kind = null; const spots = {};
+    if (mine) {
+      if (setup) kind = S.need === 'house' ? 'settle' : 'road';
+      else if (S.phase === 'roads') kind = 'road';
+      else if (S.phase === 'move') kind = 'rob';
+      else if (main) kind = { house: 'settle', road: 'road', city: 'city' }[ui.mode] || null;
     }
-    const me = S.hand[0], your = S.turn === 0, main = your && S.phase === 'main', act = f => () => { f(); App.draw(); };
-    const setup = S.phase === 'setup';
-    const spots = {
-      vertex: your && setup && S.need === 'house' ? houseSpots(S, 0) : main && S.mode === 'house' ? houseSpots(S, 0) : main && S.mode === 'city' ? citySpots(S, 0) : null,
-      road: your && setup && S.need === 'road' ? roadSpots(S, 0) : main && (S.mode === 'road' || S.free) ? roadSpots(S, 0) : null,
-      hex: your && S.phase === 'move' ? targets(S, 0) : null
-    };
-    const map = h('div', { className: 'hexmap', innerHTML: svg(S, spots) });
+    if (kind === 'settle') spots.vertex = K.houseSpots(S, 0);
+    if (kind === 'city') spots.vertex = K.citySpots(S, 0);
+    if (kind === 'road') spots.road = K.roadSpots(S, 0);
+    if (kind === 'rob') spots.hex = K.robberSpots(S, 0);
+    const map = h('div', { className: 'ct-map', innerHTML: svg(S, spots) });
     map.onclick = ev => {
       const t = ev.target.closest('.spot'); if (!t) return;
-      const d = t.dataset;
-      if (d.v !== undefined) { if (setup) { setupHouse(S, +d.v); say(S, 'Now lay a boardwalk from it.'); } else build(S, S.mode, +d.v); }
-      else if (d.road !== undefined) { if (setup) setupRoad(S, +d.road); else build(S, 'road', +d.road); }
-      else moveMonsoon(S, +d.hex);
-      App.draw();
+      const d = t.dataset; ui.spot = +(d.v ?? d.road ?? d.hex); ui.pop = null; App.draw();
     };
+
     const prompt = S.phase === 'over' ? (S.winner ? `${who(S.winner)} wins.` : 'You win!')
-      : S.phase === 'discard' ? `Monsoon: discard ${sum(me) >> 1} goods.` : S.phase === 'offer' ? `${who(S.offer.from)} offers you a trade.`
-      : !your ? `${who(S.turn)} is playing…` : setup ? (S.need === 'house' ? 'Tap a corner for a stilt house.' : 'Tap a boardwalk next to it.')
-      : S.phase === 'roll' ? 'Your turn. Roll the dice.' : S.phase === 'move' ? 'Tap a tile to move the monsoon.' : S.phase === 'steal' ? 'Choose who to steal from.'
-      : S.free ? `Place ${S.free} free boardwalk${S.free > 1 ? 's' : ''}.` : S.mode ? 'Tap a marked spot.' : 'Trade, build or end your turn.';
-    root.append(h('div', { className: 'kmsg' }, prompt), map);
-    root.append(h('div', { className: 'klog' }, S.log.slice(-3).map(t => h('div', {}, t))));
-    if (S.dice) root.append(h('div', { className: 'mute' }, `Dice ${S.dice[0]} + ${S.dice[1]} = ${S.dice[0] + S.dice[1]}`));
+      : !mine ? `${who(K.actor(S))} is playing…`
+      : S.phase === 'discard' ? `7 rolled: discard ${sum(me) >> 1}`
+      : S.phase === 'offer' ? (S.offer.from ? `${who(S.offer.from)} offers a trade` : 'Choose who to trade with')
+      : setup ? (S.need === 'house' ? 'Place a settlement' : 'Place a road next to it')
+      : { roll: 'Your turn: tap the dice', move: 'Move the robber', steal: 'Choose who to rob', roads: `Place ${S.free} free road${S.free > 1 ? 's' : ''}`, windfall: `Take ${S.picks} card${S.picks > 1 ? 's' : ''}`, corner: 'Pick a resource to monopolise' }[S.phase]
+      || (kind ? 'Tap a white dot' : 'Your turn');
 
-    if (S.phase === 'offer') root.append(h('div', { className: 'panel' }, `You give ${icons(S.offer.want)} and get ${icons(S.offer.give)}.`, h('div', { className: 'row' }, btn('Accept', act(() => settleOffer(S, true))), btn('Decline', act(() => settleOffer(S, false)), 'ghost'))));
-    if (S.phase === 'discard') {
-      const need = sum(me) >> 1, left = need - sum(S.disc);
-      root.append(h('div', { className: 'panel' }, `Tap ${left} more: ${icons(S.disc)}`, h('div', { className: 'row' }, RES.map((r, g) => btn(`${ICON[g]} ${me[g] - S.disc[g]}`, act(() => S.disc[g]++), 'ghost', !left || me[g] <= S.disc[g]))),
-        h('div', { className: 'row' }, btn('Discard', act(() => { discard(S, 0, S.disc); S.disc = null; S.phase = 'move'; }), '', left > 0), btn('Reset', act(() => S.disc = [0,0,0,0,0]), 'ghost'))));
+    // dice sit on the board; tapping them rolls
+    const elapsed = rolls.at ? Date.now() - rolls.at : ROLL_MS, values = S.dice || S.lastDice || [3, 4];
+    if (S.dice) S.lastDice = S.dice;
+    const canRoll = mine && S.phase === 'roll';
+    const dice = h('button', { type: 'button', className: 'ct-dice' + (canRoll ? ' ready' : ''), ariaLabel: canRoll ? 'Roll dice' : S.dice ? `Dice show ${values[0]} and ${values[1]}` : 'Dice', disabled: !canRoll, on: () => dispatch(S, { type: 'roll' }) },
+      die(values[0], elapsed, 'a'), die(values[1], elapsed, 'b'), S.dice && elapsed >= ROLL_MS ? h('b', {}, String(values[0] + values[1])) : null);
+
+    // ---- popup: only one thing to answer at a time ----
+    let pop = null;
+    const sheet = (title, ...kids) => h('div', { className: 'ct-pop', role: 'dialog', ariaLabel: title }, h('h3', {}, title), kids);
+    const row = (...kids) => h('div', { className: 'row' }, ...kids);
+    if (ui.pop === 'rules') pop = sheet('Rules', h('p', {}, Games.kampong.rules), row(btn('Close', act(() => ui.pop = null))));
+    else if (ui.pop === 'log') pop = sheet('Turn history', h('div', { className: 'khist' }, [...S.history].reverse().map(x => h('div', {}, `${x.turn ? 'T' + x.turn : 'Setup'} · ${pretty(x.t)}`))), row(btn('Close', act(() => ui.pop = null))));
+    else if (ui.pop === 'new') pop = sheet('Leave this game and start again?', row(btn('Start again', () => { clear(); App.restart(); }), btn('Keep playing', act(() => ui.pop = null), 'ghost')));
+    else if (mine && S.phase === 'discard') {
+      const left = (sum(me) >> 1) - sum(ui.drop);
+      pop = sheet(left ? `Discard ${left} more` : 'Discard these?', h('div', { className: 'mute' }, `Chosen: ${icons(ui.drop)}`), row(RES.map((r, g) => btn(`${ICON[g]} ${me[g] - ui.drop[g]}`, act(() => ui.drop[g]++), 'ghost', left <= 0 || me[g] <= ui.drop[g]))),
+        row(btn('Discard', () => dispatch(S, { type: 'discard', cards: ui.drop }), '', left !== 0), btn('Reset', act(() => ui.drop = zero()), 'ghost')));
+    } else if (mine && S.phase === 'steal') pop = sheet('Rob who?', row(K.victims(S, 0, S.monsoon).map(q => btn(`${who(q)} (${sum(S.hand[q])} cards)`, () => dispatch(S, { type: 'steal', from: q })))));
+    else if (mine && (S.phase === 'windfall' || S.phase === 'corner')) pop = sheet(S.phase === 'windfall' ? `Year of Plenty: take ${S.picks}` : 'Monopoly: take all of', row(RES.map((r, g) => btn(`${ICON[g]} ${r}`, () => dispatch(S, { type: 'take', res: g }), 'ghost', S.phase === 'windfall' && !S.bank[g]))));
+    else if (mine && S.phase === 'offer') {
+      const o = S.offer;
+      pop = o.waiting[0] === 0
+        ? sheet(`${who(o.from)} offers a trade`, h('p', {}, `You give ${icons(o.want)} and get ${icons(o.give)}`), row(btn('Accept', () => dispatch(S, { type: 'answer', yes: true }), '', !o.want.every((n, g) => me[g] >= n)), btn('Decline', () => dispatch(S, { type: 'answer', yes: false }), 'ghost')))
+        : sheet('Who do you trade with?', row(o.yes.map(q => btn(who(q), () => dispatch(S, { type: 'confirm', with: q }))), btn('Cancel', () => dispatch(S, { type: 'confirm', with: null }), 'ghost')));
+    } else if (main && ui.pop === 'trade') {
+      const step = (list, g, d, max) => act(() => { list[g] = Math.max(0, Math.min(max, list[g] + d)); });
+      const gi = ui.give.findIndex(n => n), wi = ui.want.findIndex(n => n);
+      const bankOk = sum(ui.want) === 1 && gi >= 0 && ui.give.filter(n => n).length === 1 && ui.give[gi] === K.rate(S, 0, gi) && gi !== wi && S.bank[wi] > 0;
+      const line2 = (label, list, max) => h('div', { className: 'tline' }, h('em', {}, label), RES.map((r, g) => h('div', {}, h('button', { type: 'button', ariaLabel: `${label} more ${r}`, on: step(list, g, 1, max(g)) }, ICON[g]), h('b', {}, String(list[g])), h('button', { type: 'button', ariaLabel: `${label} less ${r}`, on: step(list, g, -1, max(g)) }, '−'))));
+      const some = sum(ui.give) && sum(ui.want) && ui.give.every((n, g) => !n || !ui.want[g]);
+      pop = sheet(K.duel(S) ? 'Trade with bank or port' : 'Trade', h('div', { className: 'mute' }, `Your rates: ${RES.map((r, g) => `${ICON[g]} ${K.rate(S, 0, g)}:1`).join('  ')}`), line2('Give', ui.give, g => me[g]), line2('Get', ui.want, () => 9),
+        row(btn('Trade with bank', () => dispatch(S, { type: 'bank', give: gi, get: wi }), '', !bankOk), K.duel(S) ? null : btn('Offer to players', () => dispatch(S, { type: 'offer', give: ui.give, want: ui.want }), '', !some), btn('Close', act(() => { ui.pop = null; ui.give = zero(); ui.want = zero(); }), 'ghost')));
+    } else if (mine && ui.pop === 'ask') pop = sheet(ui.ask.label, row(btn('Confirm', () => dispatch(S, ui.ask.action)), btn('Cancel', act(() => ui.pop = null), 'ghost')));
+    else if (S.phase === 'over') pop = sheet(prompt, h('p', {}, [...Array(S.n).keys()].map(p => `${who(p)} ${K.points(S, p)}`).join(' · ')), row(btn('Play again', () => App.restart())));
+
+    // confirm bar for a chosen spot
+    let confirm = null;
+    if (kind && ui.spot !== null && !pop) {
+      const action = kind === 'rob' ? { type: 'rob', hex: ui.spot } : kind === 'road' ? { type: 'road', e: ui.spot } : { type: kind, v: ui.spot };
+      confirm = h('div', { className: 'ct-confirm' }, btn({ settle: '✓ Build settlement', city: '✓ Build city', road: '✓ Build road', rob: '✓ Move robber here' }[kind], () => dispatch(S, action)), btn('✕', act(() => ui.spot = null), 'light'));
     }
-    if (your && S.phase === 'steal') root.append(h('div', { className: 'row' }, S.pick.map(q => btn(`${who(q)} (${sum(S.hand[q])} cards)`, act(() => steal(S, q))))));
 
-    root.append(h('div', { className: 'goods' }, RES.map((r, g) => h('div', {}, h('span', {}, ICON[g]), h('b', {}, String(me[g])), h('small', {}, r)))));
+    // ---- right column: log, bank, players ----
+    const log = h('button', { type: 'button', className: 'ct-log', ariaLabel: 'Show turn history', on: act(() => ui.pop = 'log') }, S.history.slice(-12).map(x => h('div', {}, pretty(x.t))));
+    const bank = h('div', { className: 'ct-bank' }, h('span', {}, '🏦'), RES.map((r, g) => h('span', { className: 'mini', title: `${r} in bank` }, ICON[g], h('b', {}, String(S.bank[g])))), h('span', { className: 'mini', title: 'development cards left' }, '🂠', h('b', {}, String(S.deck.length))));
+    const stat = (icon, value, label, gold) => h('span', { className: 'stat' + (gold ? ' gold' : ''), title: label, ariaLabel: `${label}: ${value}` }, h('i', {}, icon), h('b', {}, String(value)));
+    const player = p => {
+      const el = h('div', { className: 'ct-player' + (K.actor(S) === p ? ' on' : '') + (p === 0 ? ' me' : '') },
+        h('div', { className: 'who' }, h('strong', {}, who(p)), h('span', { className: 'vp', title: 'victory points' }, p ? String(K.publicPoints(S, p)) : K.points(S, 0) > K.publicPoints(S, 0) ? `${K.publicPoints(S, 0)} (${K.points(S, 0)})` : String(K.points(S, 0)))),
+        stat('🂠', sum(S.hand[p]), 'resource cards', sum(S.hand[p]) > K.handLimit(S)), stat('❔', S.cards[p].length, 'development cards'),
+        stat('⚔️', S.guards[p], S.army === p ? 'knights, holds Largest Army' : 'knights', S.army === p), stat('🛣️', K.roadLength(S, p), S.longest === p ? 'road length, holds Longest Road' : 'road length', S.longest === p));
+      el.style.setProperty('--c', COLOUR[p]); return el;
+    };
+    const players = h('div', { className: 'ct-players' + (S.n > 2 ? ' many' : '') }, [...Array(S.n).keys()].slice(1).map(player), player(0));
 
-    if (your && S.phase === 'roll') root.append(h('div', { className: 'row' }, btn('Roll dice', act(() => roll(S))), playable(S, 0, 'guard') ? btn('Play Guard first', act(() => useCard(S, 'guard')), 'ghost') : null));
-    if (main && !S.free) {
-      const mode = (m, t, ok) => btn(t, act(() => S.mode = S.mode === m ? null : m), S.mode === m ? '' : 'ghost', !ok);
-      root.append(h('div', { className: 'row' },
-        mode('road', `Boardwalk ${icons(COST.road)}`, can(S, 0, COST.road) && roadSpots(S, 0).length),
-        mode('house', `Stilt house ${icons(COST.house)}`, can(S, 0, COST.house) && canHouse(S, 0)),
-        mode('city', `Shophouse ${icons(COST.city)}`, can(S, 0, COST.city) && citySpots(S, 0).length),
-        btn(`Card ${icons(COST.card)}`, act(() => buyCard(S)), 'ghost', !can(S, 0, COST.card) || !S.deck.length),
-        btn('End turn', act(() => endTurn(S)))));
-    }
+    // ---- bottom: your hand and your actions ----
+    const hand = h('div', { className: 'ct-hand' }, RES.map((r, g) => {
+      const c = h('div', { className: 'res' + (me[g] ? '' : ' none'), title: r, ariaLabel: `${r}: ${me[g]}` }, h('span', {}, ICON[g]), h('b', {}, String(me[g])), h('small', {}, r));
+      c.style.setProperty('--c', TINT[g]); return c;
+    }), [...new Set(S.cards[0].map(c => c.t))].map(t => {
+      const n = S.cards[0].filter(c => c.t === t).length, ok = mine && (S.phase === 'roll' || S.phase === 'main') && K.playable(S, 0, t) && (t !== 'paths' || K.roadSpots(S, 0).length);
+      return h('button', { type: 'button', className: 'res dev' + (ok ? ' ready' : ''), title: CARD[t][2], ariaLabel: `${CARD[t][1]} card: ${n}`, disabled: !ok, on: act(() => { ui.ask = { label: `Play ${CARD[t][1]}? ${CARD[t][2]}.`, action: { type: 'play', card: t } }; ui.pop = 'ask'; ui.spot = null; }) },
+        h('span', {}, CARD[t][0]), h('b', {}, String(n)), h('small', {}, CARD[t][1].split(' ')[0]));
+    }));
 
-    if (S.cards[0].length) {
-      const kinds = [...new Set(S.cards[0].map(c => c.t))];
-      root.append(h('div', { className: 'panel' }, h('b', {}, 'Your cards'), kinds.map(t => {
-        const n = S.cards[0].filter(c => c.t === t).length, ok = your && (main || (t === 'guard' && S.phase === 'roll')) && !S.free && t !== 'landmark' && playable(S, 0, t);
-        return h('div', { className: 'kcard' }, h('span', {}, `${CARD[t][0]}${n > 1 ? ' ×' + n : ''} · ${CARD[t][1]}`), t === 'landmark' ? null : btn('Play', act(() => { if (t === 'windfall') S.mode = 'windfall', S.pick = 2; else if (t === 'corner') S.mode = 'corner'; else return useCard(S, t); useCard(S, t); }), 'ghost', !ok));
-      })));
-    }
-    if (main && (S.mode === 'windfall' || S.mode === 'corner')) root.append(h('div', { className: 'panel' }, S.mode === 'corner' ? 'Which good do you corner?' : `Pick ${S.pick} goods from the bank.`,
-      h('div', { className: 'row' }, RES.map((r, g) => btn(ICON[g], act(() => { if (S.mode === 'corner') { takeAll(S, g); S.mode = null; } else { gain(S, 0, g); if (!--S.pick) { S.mode = null; S.pick = null; } } checkWin(S); }), 'ghost', S.mode === 'windfall' && !S.bank[g])))));
+    const tool = (label, icon, ok, on, badge, cost, active) => h('button', { type: 'button', className: 'ct-tool' + (active ? ' active' : ''), disabled: !ok, on, ariaLabel: label },
+      h('span', { innerHTML: icon }), badge === null ? null : h('b', {}, String(badge)), h('small', {}, cost || label));
+    const piece = pts => `<svg viewBox="-.45 -.45 .9 .75"><polygon points="${pts.map(a => a.join(',')).join(' ')}" fill="${COLOUR[0]}" stroke="#fff" stroke-width=".05"/></svg>`;
+    const mode = m => act(() => { ui.mode = ui.mode === m ? null : m; ui.spot = null; ui.pop = null; });
+    const tools = h('div', { className: 'ct-tools' },
+      tool('Trade', '🔁', main, act(() => { ui.pop = 'trade'; ui.mode = ui.spot = null; }), null),
+      tool('Buy card', '❔', main && K.can(S, 0, COST.card) && S.deck.length, act(() => { ui.ask = { label: 'Buy a development card?', action: { type: 'buy' } }; ui.pop = 'ask'; ui.mode = ui.spot = null; }), S.deck.length, icons(COST.card)),
+      tool('Road', `<svg viewBox="0 0 10 10"><path d="M2 8L8 2" stroke="${COLOUR[0]}" stroke-width="2.6" stroke-linecap="round"/></svg>`, main && K.can(S, 0, COST.road) && K.roadSpots(S, 0).length, mode('road'), 15 - K.roadCount(S, 0), icons(COST.road), ui.mode === 'road'),
+      tool('Settlement', piece(HOUSE), main && K.can(S, 0, COST.house) && K.houseSpots(S, 0).length, mode('house'), 5 - K.owns(S, 0, 1).length, icons(COST.house), ui.mode === 'house'),
+      tool('City', piece(CITY), main && K.can(S, 0, COST.city) && K.citySpots(S, 0).length, mode('city'), 4 - K.owns(S, 0, 2).length, icons(COST.city), ui.mode === 'city'),
+      tool('End turn', '⏩', main, act(() => { ui.ask = { label: 'End your turn?', action: { type: 'end' } }; ui.pop = 'ask'; ui.mode = ui.spot = null; }), null));
 
-    if (main && !S.free) {
-      const step = (list, g, d) => act(() => { list[g] = Math.max(0, list[g] + d); S.replies = null; });
-      const line = (label, list, max) => h('div', { className: 'tline' }, h('em', {}, label), RES.map((r, g) => h('div', {}, h('button', { type: 'button', ariaLabel: `${label} more ${r}`, on: step(list, g, list[g] < max(g) ? 1 : 0) }, ICON[g]), h('b', {}, String(list[g])), h('button', { type: 'button', ariaLabel: `${label} less ${r}`, on: step(list, g, -1) }, '−'))));
-      const some = sum(S.give) && sum(S.want) && S.give.every((n, g) => !n || !S.want[g]);
-      const gi = S.give.findIndex(n => n), wi = S.want.findIndex(n => n);
-      const bankOk = sum(S.want) === 1 && gi >= 0 && S.give.filter(n => n).length === 1 && S.give[gi] === rate(S, 0, gi) && gi !== wi && S.bank[wi] > 0;
-      root.append(h('div', { className: 'panel' }, h('b', {}, duel(S) ? 'Bank and harbour trade' : 'Trade'), h('div', { className: 'mute' }, `Bank rates: ${RES.map((r, g) => `${ICON[g]}${rate(S, 0, g)}:1`).join(' ')}`),
-        line('Give', S.give, g => me[g]), line('Get', S.want, () => 9),
-        h('div', { className: 'row' }, duel(S) ? null : btn('Offer to players', act(() => { S.replies = [...Array(S.n).keys()].filter(q => q && botAccepts(S, q, S.give, S.want)); }), '', !some), btn('Trade with bank', act(() => { bankTrade(S, gi, wi); say(S, 'You traded with the bank.'); S.give = [0,0,0,0,0]; S.want = [0,0,0,0,0]; }), 'ghost', !bankOk)),
-        S.replies ? h('div', { className: 'row' }, S.replies.length ? S.replies.map(q => btn(`Trade with ${who(q)}`, act(() => { swap(S, 0, q, S.give, S.want); S.give = [0,0,0,0,0]; S.want = [0,0,0,0,0]; S.replies = null; }))) : h('span', { className: 'mute' }, 'Nobody accepts that.')) : null));
-    }
-
-    root.append(h('div', { className: 'panel' }, [...Array(S.n).keys()].map(p => h('div', { className: 'kplayer' }, h('i', { className: 'p' + p }), h('span', {}, `${who(p)}: ${p ? publicPoints(S, p) : points(S, 0)} pts · ${sum(S.hand[p])} goods · ${S.cards[p].length} cards · ${S.guards[p]} guards · road ${roadLength(S, p)}${S.longest === p ? ' · longest road' : ''}${S.army === p ? ' · largest guard' : ''}`))), h('div', { className: 'mute' }, `First to ${goal(S)} points.${duel(S) ? ' No player trading. A player on 2 points cannot be robbed.' : ''}`)));
-    if (S.phase === 'over') root.append(h('div', { className: 'row' }, btn('Play again', () => App.restart())));
+    const corner = (label, icon, on) => h('button', { type: 'button', ariaLabel: label, title: label, on }, icon);
+    root.append(h('div', { className: 'ct' },
+      h('div', { className: 'ct-board' }, map,
+        h('div', { className: 'ct-menu' }, corner('Back to shelf', '←', () => App.open(null)), corner('New game', '🔄', act(() => ui.pop = 'new')), corner('Rules', '📖', act(() => ui.pop = 'rules'))),
+        h('div', { className: 'ct-prompt', role: 'status' }, prompt, ui.error ? h('em', {}, ui.error) : null),
+        dice, confirm, pop),
+      h('div', { className: 'ct-side' }, log, bank, players),
+      h('div', { className: 'ct-bar' }, hand, tools)));
   }
 
   Games.kampong = {
-    cat: 'Board', name: 'Island Kampong', icon: '⬡', colour: '#1f7a6d', blurb: 'Settle the hex island, trade and build.', ver: 2,
-    lab: { targets, publicPoints, newGame, botAct, settleOffer, botDiscard, discard, moveMonsoon, roll, endTurn, points, roadLength, awards, buyCard, useCard, build, V, E, HEX },
-    rules: `Against 1 opponent: first to 15, no trading between players, and the monsoon cannot go beside a player who is still on their 2 starting points. Against 3: first to 10, with trading. Stilt house: 1 point (🪵🧱🐐🌾). Shophouse, an upgrade: 2 points (🌾🌾⛏️⛏️⛏️). Boardwalk: 🪵🧱. Card: 🐐🌾⛏️. Each roll pays every house on a matching tile; shophouses collect two. Houses never sit next to each other. A 7 brings the monsoon: anyone holding more than 7 goods discards half, then the roller moves the storm to block a tile and steals one good. Longest road (5 or more) and largest guard (3 or more Guard cards played) are worth 2 each. One card per turn, not on the turn you buy it. You can also trade with the bank at 4:1, or better through a harbour you have built on.`,
-    init(o, prev) { return { ver: 2, phase: 'pick', n: 0 }; },
-    render,
-    tick(S) { if (!['pick', 'over', 'discard', 'offer'].includes(S.phase) && S.turn !== 0) App.later(() => botAct(S), 750); }
+    cat: 'Board', name: 'Island Kampong', icon: '⬡', colour: '#1f7a6d', blurb: 'Settle the hex island, build and outplay.', ver: 3, render,
+    rules: `1 opponent: first to 15 points, discard half if you hold 10 or more when a 7 is rolled, no trading between players (bank and ports only), friendly robber (a rival on 2 open points or fewer cannot be blocked or robbed) and balanced dice. 3 opponents: first to 10, discard if you hold 8 or more, with player trading and ordinary dice. Each side starts with two settlements and two roads; the second settlement collects cards. Settlement, 1 point: 🌲🧱🐑🌾 (5 each). City, 2 points: 🌾🌾🪨🪨🪨 (4 each). Road: 🌲🧱 (15 each). Development card: 🐑🌾🪨; the deck of 25 has 14 Knights, 5 Victory Points and 2 each of Road Building, Year of Plenty and Monopoly. Play one card per turn, before or after rolling, never one bought this turn. Settlements never sit next to each other. On a 7, discard half (rounded down), move the robber to a new tile and take one card from a rival there. If the bank cannot pay everyone owed a resource, nobody gets it. Longest Road (5 or more, a rival settlement breaks it) and Largest Army (3 or more Knights) are worth 2 points each. Bank trade 4:1, or 3:1 and 2:1 through your ports. You win only on your own turn.`,
+    init(o, prev) { return { ver: 3, phase: 'pick', level: prev?.level || 2 }; },
+    tick(S) {
+      if (S.phase === 'pick' || S.phase === 'over' || K.actor(S) === 0) return;
+      const wait = Math.max(750, ROLL_MS + 500 - (Date.now() - rolls.at));
+      App.later(() => { const why = K.apply(S, KA.choose(S)); if (why) { console.error('Refused computer move:', why); K.apply(S, { type: S.phase === 'roll' ? 'roll' : 'end' }); } }, wait);
+    }
   };
 })();

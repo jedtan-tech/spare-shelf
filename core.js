@@ -21,6 +21,9 @@ const store = {
 };
 
 const HOME = { Hearts: 'Cards', 'Big Two': 'Cards', 'Gin Rummy': 'Cards', Chess: 'Board', Reversi: 'Board' };
+// The familiar game each renamed one plays like, shown on its menu tile.
+const LIKE = { kampong: 'Catan', summit: "Can't Stop", reef: 'Lost Cities', stall: 'Jaipur', fence: 'Quoridor', skyline: 'Santorini', kiln: 'Azul', estates: 'Kingdomino',
+  canal: 'Railroad Ink', town: 'Cartographers', cipher: 'Turing Machine', siege: 'Regicide', moles: 'Minesweeper', stack: '2048', yacht: 'Yahtzee', vault: 'Wordle', sea: 'Battleship', four: 'Connect Four' };
 const App = {
   id: null, S: null, timer: null, speed: 1,
   later(fn, ms) { clearTimeout(this.timer); this.timer = setTimeout(() => { fn(); this.draw(); }, ms * this.speed); },
@@ -54,7 +57,7 @@ const App = {
         h('h2', {}, cat),
         h('div', { className: 'shelf' }, Object.entries(Games).filter(([, g]) => (g.cat || HOME[g.name] || 'Dice and solo') === cat).map(([id, g]) => {
           const b = h('button', { className: 'box', type: 'button', on: () => { this.help = false; this.open(id); } },
-            h('i', {}, g.icon), h('b', {}, g.name), h('span', {}, g.blurb));
+            h('i', {}, g.icon), h('b', {}, g.name), LIKE[id] ? h('em', {}, `Like ${LIKE[id]}`) : null, h('span', {}, g.blurb));
           b.dataset.game = id;
           b.style.setProperty('--c', g.colour);
           return b;

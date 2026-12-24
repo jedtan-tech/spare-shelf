@@ -125,13 +125,29 @@
         ? sheet(`${who(o.from)} offers a trade`, h('p', {}, `You give ${icons(o.want)} and get ${icons(o.give)}`), row(btn('Accept', () => dispatch(S, { type: 'answer', yes: true }), '', !o.want.every((n, g) => me[g] >= n)), btn('Decline', () => dispatch(S, { type: 'answer', yes: false }), 'ghost')))
         : sheet('Who do you trade with?', row(o.yes.map(q => btn(who(q), () => dispatch(S, { type: 'confirm', with: q }))), btn('Cancel', () => dispatch(S, { type: 'confirm', with: null }), 'ghost')));
     } else if (main && ui.pop === 'trade') {
-      const step = (list, g, d, max) => act(() => { list[g] = Math.max(0, Math.min(max, list[g] + d)); });
+      // 1v1 is bank only: pick one card to give and one to get. With more players, taps add up into an offer.
+      const duel = K.duel(S), rate = g => K.rate(S, 0, g);
       const gi = ui.give.findIndex(n => n), wi = ui.want.findIndex(n => n);
-      const bankOk = sum(ui.want) === 1 && gi >= 0 && ui.give.filter(n => n).length === 1 && ui.give[gi] === K.rate(S, 0, gi) && gi !== wi && S.bank[wi] > 0;
-      const line2 = (label, list, max) => h('div', { className: 'tline' }, h('em', {}, label), RES.map((r, g) => h('div', {}, h('button', { type: 'button', ariaLabel: `${label} more ${r}`, on: step(list, g, 1, max(g)) }, ICON[g]), h('b', {}, String(list[g])), h('button', { type: 'button', ariaLabel: `${label} less ${r}`, on: step(list, g, -1, max(g)) }, '−'))));
+      const bankOk = gi >= 0 && wi >= 0 && sum(ui.want) === 1 && ui.give.filter(n => n).length === 1 && ui.give[gi] === rate(gi) && gi !== wi && S.bank[wi] > 0;
       const some = sum(ui.give) && sum(ui.want) && ui.give.every((n, g) => !n || !ui.want[g]);
-      pop = sheet(K.duel(S) ? 'Trade with bank or port' : 'Trade', h('div', { className: 'mute' }, `Your rates: ${RES.map((r, g) => `${ICON[g]} ${K.rate(S, 0, g)}:1`).join('  ')}`), line2('Give', ui.give, g => me[g]), line2('Get', ui.want, () => 9),
-        row(btn('Trade with bank', () => dispatch(S, { type: 'bank', give: gi, get: wi }), '', !bankOk), K.duel(S) ? null : btn('Offer to players', () => dispatch(S, { type: 'offer', give: ui.give, want: ui.want }), '', !some), btn('Close', act(() => { ui.pop = null; ui.give = zero(); ui.want = zero(); }), 'ghost')));
+      const cards = (side, list, can, pick, under) => h('div', { className: 'tcards', role: 'group', ariaLabel: side }, RES.map((r, g) => {
+        const c = h('button', { type: 'button', className: list[g] ? 'sel' : '', disabled: !can(g), ariaLabel: `${side} ${r}`, ariaPressed: String(!!list[g]), on: act(() => pick(g)) },
+          h('span', {}, ICON[g]), h('small', {}, under(g)), list[g] ? h('b', {}, String(list[g])) : null);
+        c.style.setProperty('--c', TINT[g]); return c;
+      }));
+      const giveCards = cards('Give', ui.give, g => duel ? me[g] >= rate(g) && !ui.want[g] : ui.give[g] < me[g],
+        g => { if (duel) { const on = ui.give[g]; ui.give = zero(); if (!on) ui.give[g] = rate(g); } else ui.give[g]++; },
+        g => `${rate(g)}:1 · have ${me[g]}`);
+      const getCards = cards('Get', ui.want, g => duel ? S.bank[g] > 0 && !ui.give[g] : ui.want[g] < 9,
+        g => { if (duel) { const on = ui.want[g]; ui.want = zero(); if (!on) ui.want[g] = 1; } else ui.want[g]++; },
+        g => RES[g]);
+      pop = sheet(duel ? 'Trade with bank or port' : 'Trade',
+        h('h4', {}, 'You give'), giveCards, h('h4', {}, 'You get'), getCards,
+        duel && !RES.some((r, g) => me[g] >= rate(g)) ? h('p', {}, 'Not enough of any one card to trade yet.') : null,
+        row(btn(bankOk ? `Trade ${ui.give[gi]} ${ICON[gi]} for 1 ${ICON[wi]}` : 'Trade with bank', () => dispatch(S, { type: 'bank', give: gi, get: wi }), '', !bankOk),
+          duel ? null : btn('Offer to players', () => dispatch(S, { type: 'offer', give: ui.give, want: ui.want }), '', !some),
+          duel ? null : btn('Clear', act(() => { ui.give = zero(); ui.want = zero(); }), 'ghost'),
+          btn('Close', act(() => { ui.pop = null; ui.give = zero(); ui.want = zero(); }), 'ghost')));
     } else if (mine && ui.pop === 'ask') pop = sheet(ui.ask.label, row(btn('Confirm', () => dispatch(S, ui.ask.action)), btn('Cancel', act(() => ui.pop = null), 'ghost')));
     else if (S.phase === 'over') pop = sheet(prompt, h('p', {}, [...Array(S.n).keys()].map(p => `${who(p)} ${K.points(S, p)}`).join(' · ')), row(btn('Play again', () => App.restart())));
 

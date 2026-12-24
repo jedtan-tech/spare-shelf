@@ -229,7 +229,7 @@ const toggle = (S, c) => { const i = S.sel.indexOf(c); i >= 0 ? S.sel.splice(i, 
           btn('Double', () => { S.bet *= 2; S.you.push(S.d.pop()); value(S.you) > 21 ? settle(S) : stand(S); App.draw(); }, 'ghost', S.you.length !== 2 || S.chips < S.bet * 2)
         ] : S.chips < 10 ? btn('Start over', () => App.restart()) : [
           [10, 20, 50, 100].map(n => btn(String(n), () => { S.bet = n; App.draw(); }, S.bet === n ? '' : 'ghost', n > S.chips)),
-          btn('Deal', () => { S.bet = Math.min(S.bet, S.chips); S.d = deck(); S.you = [S.d.pop(), S.d.pop()]; S.dealer = [S.d.pop(), S.d.pop()]; S.phase = 'play'; S.msg = 'Hit or stand?'; if (natural(S.you) || natural(S.dealer)) settle(S); App.draw(); })])));
+          btn('Deal', () => { S.deals = (S.deals || 1) + 1; S.bet = Math.min(S.bet, S.chips); S.d = deck(); S.you = [S.d.pop(), S.d.pop()]; S.dealer = [S.d.pop(), S.d.pop()]; S.phase = 'play'; S.msg = 'Hit or stand?'; if (natural(S.you) || natural(S.dealer)) settle(S); App.draw(); })])));
     }
   };
 })();

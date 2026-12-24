@@ -201,3 +201,10 @@ h2{font:700 1.05rem Georgia,serif;margin:18px 0 8px}
   .ct-prompt{max-width:52%}.ct-dice{right:2px}
 }
 @media (prefers-reduced-motion:reduce){.cube,.ct-dice.ready{animation:none!important}}
+/* search, tabs, favourites, stats */
+#search{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.tabs .btn{padding:5px 10px;font-size:.88rem}
+.tile-wrap{position:relative;display:flex}.tile-wrap .box{flex:1;width:100%}
+.star{position:absolute;top:6px;right:6px;width:40px;height:40px;border:0;background:none;color:var(--mute);font-size:1.5rem;line-height:1;padding:0}.star.on{color:var(--gold)}
+.record{margin:14px auto 4px;text-align:center;font-size:.82rem}
+.stat{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;color:var(--ink);font:inherit}.stat span,.stat div{font-size:.86rem;color:var(--mute)}

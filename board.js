@@ -180,7 +180,7 @@ Games.chess = {
       btn(PNAME[m.promo.toLowerCase()], () => { chessMove(S, m); App.draw(); }))));
     root.append(h('div', { className: 'row' }, btn('Undo', () => {
       do { const x = S.hist.pop(); S.P = x.P; S.last = x.last; S.keys.pop(); } while (!S.P.w && S.hist.length);
-      S.end = null; S.sel = null; S.promo = null; App.draw();
+      S.end = null; S.sel = null; S.promo = null; S._undo = true; clearTimeout(App.timer); App.draw();
     }, 'ghost', !S.hist.length || (!P.w && !S.end))));
   },
   tick(S) { if (!S.P.w && !S.end) App.later(() => chessMove(S, chessBot(S.P, S.level, S.keys.map(k => k.slice(0, 64)))), 350); }

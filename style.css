@@ -208,3 +208,15 @@ h2{font:700 1.05rem Georgia,serif;margin:18px 0 8px}
 .star{position:absolute;top:6px;right:6px;width:40px;height:40px;border:0;background:none;color:var(--mute);font-size:1.5rem;line-height:1;padding:0}.star.on{color:var(--gold)}
 .record{margin:14px auto 4px;text-align:center;font-size:.82rem}
 .stat{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;color:var(--ink);font:inherit}.stat span,.stat div{font-size:.86rem;color:var(--mute)}
+/* Kampong end-of-game screen */
+.ct-end{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;background:#0d1b30;color:#fff;text-align:center;padding:max(6px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+.kend-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.kend-head h3{margin:0;font-size:1.3rem}.kend-head small{opacity:.75}
+.ct .kend-head .btn{color:#fff;background:#0f6b5c;border-color:#0f6b5c;padding:6px 10px;font-size:.85rem}.ct .kend-head .ghost{background:transparent;border-color:#ffffff66}
+.kend-tabs{display:flex;margin:6px 0;border-bottom:2px solid #ffffff33}
+.ct .kend-tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-2px;color:#c3d0e4;padding:7px 2px;font-size:.8rem}.ct .kend-tabs button.on{color:#fff;font-weight:700;border-bottom-color:#4a9bf0}
+.kend-body{flex:1;min-height:0;overflow-y:auto;width:100%;max-width:640px;margin:auto}.kend-body h4{margin:8px 0 4px;font-size:.9rem}.kend-body .mute{color:#aebbd0;font-size:.76rem}
+.kstats{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.95rem}.kstats th,.kstats td{padding:5px 1px;border-bottom:1px solid #ffffff22}
+.kstats tr:first-child th{font-size:.66rem;font-weight:600;color:#aebbd0;vertical-align:bottom;line-height:1.3}.kstats th[scope=row]{text-align:left;padding-left:6px;border-left:6px solid var(--c);font-size:.82rem}
+.kbars{display:flex;gap:4px;height:clamp(110px,30vh,220px);max-width:520px;margin:auto}
+.kbars>div{flex:1;min-width:0;display:flex;flex-direction:column}.kbars b{font-size:.8rem}.kbars span{flex:1;display:flex;align-items:flex-end;min-height:0}.kbars i{display:block;width:100%;background:#4a9bf0;border-radius:5px 5px 0 0;min-height:2px}.kbars i.seven{background:#9aa0a8}.kbars small{font-size:.68rem;white-space:nowrap}
+.kstats tr>:first-child{width:4.9em}.kstats th[scope=row]{padding-left:4px;font-size:.78rem}

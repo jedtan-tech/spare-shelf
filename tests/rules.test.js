@@ -212,3 +212,23 @@ test('numbers follow the A to R spiral, and red numbers never touch', () => {
     }
   }
 });
+
+test('end-of-game totals add up over whole computer games', () => {
+  for (let seed = 0; seed < 60; seed++) {
+    const n = seed % 3 ? 2 : 4, S = play(n, [2, 3, 2, 3], 9000 + seed);
+    const P = S.stats.p, total = o => Object.values(o).reduce((a, b) => a + b, 0);
+    P.forEach((x, p) => {
+      assert.equal(total(x.got) - total(x.lost), K.sum(S.hand[p]), `cards in hand, seed ${seed} player ${p}`);
+      assert.equal(total(x.bought) - total(x.played), S.cards[p].length, 'development cards held');
+    });
+    assert(S.stats.rolls.reduce((a, b) => a + b, 0) > 0);
+    assert.equal(P.reduce((a, x) => a + total(x.bought), 0), 25 - S.deck.length);
+  }
+});
+
+test('a game saved before totals existed still plays', () => {
+  const S = K.newGame({ seed: 5 }); delete S.stats;
+  let moves = 0;
+  while (S.phase !== 'over') { assert(moves++ < 20000); assert.equal(K.apply(S, A.choose(S, 2)), null); }
+  assert.equal(S.stats, undefined);
+});

@@ -67,6 +67,47 @@
       h('div', { className: 'row' }, btn('1 opponent · to 15', () => { Object.assign(S, K.newGame({ n: 2, level })); clear(); App.draw(); }), btn('3 opponents · to 10', () => { Object.assign(S, K.newGame({ n: 4, level })); clear(); App.draw(); })));
   }
 
+  // ---- end of game ----
+  const table = (S, heads, cells) => h('table', { className: 'kstats' },
+    h('tr', {}, h('th', {}, ''), heads.map(t => h('th', {}, t))),
+    [...Array(S.n).keys()].map(p => { const name = h('th', { scope: 'row' }, who(p)); name.style.setProperty('--c', COLOUR[p]); return h('tr', {}, name, cells(p).map(v => h('td', {}, String(v)))); }));
+  const bars = (label, list) => {
+    const top = Math.max(1, ...list.map(x => x[1]));
+    return h('div', { className: 'kbars', role: 'img', ariaLabel: `${label}: ${list.map(x => `${x[2] || x[0]} ${x[1]}`).join(', ')}` }, list.map(([name, n, , cls]) => {
+      const bar = h('i', { className: cls || '' }); bar.style.height = `${n / top * 100}%`;
+      return h('div', {}, h('b', {}, String(n)), h('span', {}, bar), h('small', {}, name));
+    }));
+  };
+  const KINDS = [['guard', 'Knight'], ['landmark', 'Point'], ['paths', 'Roads'], ['windfall', 'Plenty'], ['corner', 'Monopoly']];
+  const TABS = {
+    Overview: S => [table(S, ['Total', '🏠 Settle­ments', '🏙️ Cities', '🏆 Cards', '⚔️ Army', '🛣️ Road'], p => {
+      const vp = S.cards[p].filter(c => c.t === 'landmark').length;
+      return [K.points(S, p), K.owns(S, p, 1).length, 2 * K.owns(S, p, 2).length, vp, S.army === p ? 2 : 0, S.longest === p ? 2 : 0];
+    }), h('p', { className: 'mute' }, 'Each column shows points, so two cities read as 4.')],
+    Dice: S => [h('h4', {}, `${sum(S.stats.rolls)} rolls`), bars('Dice totals', S.stats.rolls.map((n, i) => [String(i), n, null, i === 7 ? 'seven' : '']).slice(2))],
+    Cards: S => {
+      const P = S.stats.p;
+      return [h('h4', {}, 'Collected'), table(S, ['Total', 'Dice', 'Robber', 'Dev cards', 'Trades'], p => { const g = P[p].got; return [sum(Object.values(g)), g.dice + g.start, g.robber, g.card, g.trade]; }),
+        h('h4', {}, 'Lost or spent'), table(S, ['Total', 'Building', 'Robber', '7s', 'Mono­poly', 'Trades'], p => { const l = P[p].lost; return [sum(Object.values(l)), l.spent, l.robber, l.seven, l.card, l.trade]; }),
+        h('p', { className: 'mute' }, 'Dice includes your starting cards. Building includes buying dev cards.')];
+    },
+    'Dev cards': S => {
+      const P = S.stats.p, drawn = KINDS.map(([t, name]) => [name, P.reduce((a, x) => a + (x.bought[t] || 0), 0)]);
+      return [h('h4', {}, `${sum(drawn.map(x => x[1]))} cards drawn`), bars('Development cards drawn', drawn),
+        h('h4', {}, 'Drawn by player'), table(S, [...KINDS.map(k => k[1]), 'Played'], p => [...KINDS.map(([t]) => P[p].bought[t] || 0), sum(Object.values(P[p].played))])];
+    },
+    Activity: S => [table(S, ['Bank and port trades', 'Times robbed', 'Cards blocked by robber', 'Cards lost to 7s'], p => { const x = S.stats.p[p]; return [x.trades, x.robbed, x.blocked, x.lost.seven]; }),
+      S.n > 2 ? h('p', { className: 'mute' }, 'Trades with other players are counted in the first column.') : null]
+  };
+  function summary(S, title) {
+    // a game started before totals were kept can only show its points
+    const names = S.stats ? Object.keys(TABS) : ['Overview'], tab = names.includes(ui.end) ? ui.end : 'Overview';
+    return h('div', { className: 'ct-end', role: 'dialog', ariaLabel: title },
+      h('div', { className: 'kend-head' }, btn('Map', act(() => ui.seeMap = true), 'ghost'), h('div', {}, h('h3', {}, title), h('small', {}, `${S.turnNo} turns`)), btn('Play again', () => App.restart())),
+      h('div', { className: 'kend-tabs', role: 'tablist' }, names.map(n => h('button', { type: 'button', role: 'tab', ariaSelected: String(n === tab), className: n === tab ? 'on' : '', on: act(() => ui.end = n) }, n))),
+      h('div', { className: 'kend-body' }, TABS[tab](S), S.stats ? null : h('p', { className: 'mute' }, 'Full stats start with your next new game.')));
+  }
+
   function render(root, S) {
     if (S.phase === 'pick') return pickScreen(root, S);
     if (shown !== S) { clear(); shown = S; rolls = { seen: rollCount(S), at: 0 }; }
@@ -149,7 +190,6 @@
           duel ? null : btn('Clear', act(() => { ui.give = zero(); ui.want = zero(); }), 'ghost'),
           btn('Close', act(() => { ui.pop = null; ui.give = zero(); ui.want = zero(); }), 'ghost')));
     } else if (mine && ui.pop === 'ask') pop = sheet(ui.ask.label, row(btn('Confirm', () => dispatch(S, ui.ask.action)), btn('Cancel', act(() => ui.pop = null), 'ghost')));
-    else if (S.phase === 'over') pop = sheet(prompt, h('p', {}, [...Array(S.n).keys()].map(p => `${who(p)} ${K.points(S, p)}`).join(' · ')), row(btn('Play again', () => App.restart())));
 
     // confirm bar for a chosen spot
     let confirm = null;
@@ -157,6 +197,9 @@
       const action = kind === 'rob' ? { type: 'rob', hex: ui.spot } : kind === 'road' ? { type: 'road', e: ui.spot } : { type: kind, v: ui.spot };
       confirm = h('div', { className: 'ct-confirm' }, btn({ settle: '✓ Build settlement', city: '✓ Build city', road: '✓ Build road', rob: '✓ Move robber here' }[kind], () => dispatch(S, action)), btn('✕', act(() => ui.spot = null), 'light'));
     }
+
+    const over = S.phase === 'over';
+    if (over && ui.seeMap && !pop) confirm = h('div', { className: 'ct-confirm' }, btn('📊 Stats', act(() => ui.seeMap = false)), btn('Play again', () => App.restart(), 'light'));
 
     // ---- right column: log, bank, players ----
     const log = h('button', { type: 'button', className: 'ct-log', ariaLabel: 'Show turn history', on: act(() => ui.pop = 'log') }, S.history.slice(-12).map(x => h('div', {}, pretty(x.t))));
@@ -200,7 +243,8 @@
         h('div', { className: 'ct-prompt', role: 'status' }, prompt, ui.error ? h('em', {}, ui.error) : null),
         dice, confirm, pop),
       h('div', { className: 'ct-side' }, log, bank, players),
-      h('div', { className: 'ct-bar' }, hand, tools)));
+      h('div', { className: 'ct-bar' }, hand, tools),
+      over && !ui.seeMap ? summary(S, prompt) : null));
   }
 
   Games.kampong = {

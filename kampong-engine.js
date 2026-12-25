@@ -72,11 +72,19 @@ const KE = (() => {
       deck: shuffled(S, Object.entries(DECK).flatMap(([t, k]) => Array(k).fill(t))),
       cards: Array.from({ length: n }, () => []), guards: Array(n).fill(0), longest: null, army: null,
       order: [...order, ...[...order].reverse()], step: 0, turn: order[0], turnNo: 0, phase: 'setup', need: 'house', last: -1,
-      played: false, back: null, free: 0, picks: 0, toDiscard: [], offer: null, offered: false, dice: null, diceDeck: [], winner: null, history: []
+      played: false, back: null, free: 0, picks: 0, toDiscard: [], offer: null, offered: false, dice: null, diceDeck: [], winner: null, history: [], stats: newStats(n)
     });
     note(S, `${who(order[0])} ${order[0] ? 'places' : 'place'} first.`);
     return S;
   }
+
+  // ---- running totals for the end-of-game screen (saves from before this have none) ----
+  const newStats = n => ({ rolls: Array(13).fill(0), p: Array.from({ length: n }, () => ({
+    got: { dice: 0, start: 0, robber: 0, card: 0, trade: 0 }, lost: { robber: 0, seven: 0, card: 0, spent: 0, trade: 0 },
+    bought: {}, played: {}, trades: 0, robbed: 0, blocked: 0 })) });
+  const tally = (S, p, side, key, k) => { if (S.stats) S.stats.p[p][side][key] += k; };
+  const count = (S, p, key, k = 1) => { if (S.stats) S.stats.p[p][key] += k; };
+  const spend = (S, p, c) => { pay(S, p, c); tally(S, p, 'lost', 'spent', sum(c)); };
 
   // ---- queries ----
   const who = p => NAME[p];
@@ -152,11 +160,13 @@ const KE = (() => {
   }
   function produce(S, n) {
     const due = RES.map(() => Array(S.n).fill(0));
+    const stuck = S.map[S.monsoon]; // goods the robber is holding back
+    if (stuck.n === n) for (const v of HEX[S.monsoon].v) if (S.built[v]) count(S, S.built[v].p, 'blocked', S.built[v].level);
     S.map.forEach((t, i) => { if (t.n !== n || i === S.monsoon) return; for (const v of HEX[i].v) if (S.built[v]) due[t.r][S.built[v].p] += S.built[v].level; });
     const got = Array.from({ length: S.n }, () => [0,0,0,0,0]);
     due.forEach((list, g) => {
       if (sum(list) > S.bank[g] && list.filter(x => x).length > 1) return; // bank short and more than one claimant: nobody
-      list.forEach((k, q) => { if (k) got[q][g] += gain(S, q, g, k); });
+      list.forEach((k, q) => { if (k) { const x = gain(S, q, g, k); got[q][g] += x; tally(S, q, 'got', 'dice', x); } });
     });
     return got;
   }
@@ -170,18 +180,18 @@ const KE = (() => {
     settle(S, p, { v }) {
       need(S.phase === 'setup' ? S.need === 'house' : S.phase === 'main', 'Not the time to build a settlement');
       need(houseSpots(S, p).includes(v), 'A settlement cannot go there');
-      if (S.phase === 'main') { need(can(S, p, COST.house), 'Not enough goods'); pay(S, p, COST.house); }
+      if (S.phase === 'main') { need(can(S, p, COST.house), 'Not enough goods'); spend(S, p, COST.house); }
       S.built[v] = { p, level: 1 };
       note(S, `${who(p)} built a settlement.`);
       if (S.phase === 'setup') {
         S.last = v; S.need = 'road';
-        if (S.step >= S.n) { const got = [0,0,0,0,0]; for (const i of V[v].hex) if (S.map[i].r >= 0) got[S.map[i].r] += gain(S, p, S.map[i].r); note(S, `${who(p)} collected ${names(got)}.`); }
+        if (S.step >= S.n) { const got = [0,0,0,0,0]; for (const i of V[v].hex) if (S.map[i].r >= 0) got[S.map[i].r] += gain(S, p, S.map[i].r); tally(S, p, 'got', 'start', sum(got)); note(S, `${who(p)} collected ${names(got)}.`); }
       } else { awards(S); checkWin(S); }
     },
     road(S, p, { e }) {
       need(S.phase === 'setup' ? S.need === 'road' : S.phase === 'main' || S.phase === 'roads', 'Not the time to build a road');
       need(roadSpots(S, p).includes(e), 'A road cannot go there');
-      if (S.phase === 'main') { need(can(S, p, COST.road), 'Not enough goods'); pay(S, p, COST.road); }
+      if (S.phase === 'main') { need(can(S, p, COST.road), 'Not enough goods'); spend(S, p, COST.road); }
       S.road[e] = p + 1; note(S, `${who(p)} built a road.`);
       if (S.phase === 'setup') {
         S.step++; S.need = 'house';
@@ -196,12 +206,13 @@ const KE = (() => {
       need(S.phase === 'main', 'Not the time to build');
       need(citySpots(S, p).includes(v), 'A city cannot go there');
       need(can(S, p, COST.city), 'Not enough goods');
-      pay(S, p, COST.city); S.built[v] = { p, level: 2 }; note(S, `${who(p)} built a city.`); checkWin(S);
+      spend(S, p, COST.city); S.built[v] = { p, level: 2 }; note(S, `${who(p)} built a city.`); checkWin(S);
     },
     roll(S, p) {
       need(S.phase === 'roll', 'You cannot roll now');
       S.dice = rollDice(S);
       const n = S.dice[0] + S.dice[1];
+      if (S.stats) S.stats.rolls[n]++;
       if (n !== 7) {
         const got = produce(S, n);
         note(S, `${who(p)} rolled ${n}. ` + (got.map((a, q) => sum(a) ? `${who(q)} +${names(a)}` : '').filter(Boolean).join('; ') || 'Nobody collects.'));
@@ -216,7 +227,7 @@ const KE = (() => {
       need(S.phase === 'discard', 'Nothing to discard now');
       need(isBundle(cards) && cards.every((k, g) => k <= S.hand[p][g]), 'You do not hold those goods');
       need(sum(cards) === Math.floor(sum(S.hand[p]) / 2), 'Discard exactly half, rounded down');
-      pay(S, p, cards); note(S, `${who(p)} discarded ${sum(cards)} goods.`);
+      pay(S, p, cards); tally(S, p, 'lost', 'seven', sum(cards)); note(S, `${who(p)} discarded ${sum(cards)} goods.`);
       S.toDiscard.shift();
       if (!S.toDiscard.length) moveTo(S, 'move');
     },
@@ -236,14 +247,14 @@ const KE = (() => {
       need(S.phase === 'main', 'Not the time to buy');
       need(S.deck.length, 'No cards left');
       need(can(S, p, COST.card), 'Not enough goods');
-      pay(S, p, COST.card); S.cards[p].push({ t: S.deck.pop(), turn: S.turnNo }); note(S, `${who(p)} bought a card.`); checkWin(S);
+      spend(S, p, COST.card); const t = S.deck.pop(); S.cards[p].push({ t, turn: S.turnNo }); if (S.stats) S.stats.p[p].bought[t] = (S.stats.p[p].bought[t] || 0) + 1; note(S, `${who(p)} bought a card.`); checkWin(S);
     },
     play(S, p, { card }) {
       need(S.phase === 'roll' || S.phase === 'main', 'Not the time to play a card');
       need(playable(S, p, card), 'That card cannot be played now');
       if (card === 'paths') need(roadSpots(S, p).length, 'No room for a road');
       if (card === 'windfall') need(sum(S.bank), 'The bank is empty');
-      S.cards[p].splice(S.cards[p].findIndex(c => c.t === card && c.turn < S.turnNo), 1); S.played = true; S.back = S.phase;
+      S.cards[p].splice(S.cards[p].findIndex(c => c.t === card && c.turn < S.turnNo), 1); if (S.stats) S.stats.p[p].played[card] = (S.stats.p[p].played[card] || 0) + 1; S.played = true; S.back = S.phase;
       note(S, `${who(p)} played ${{ guard: 'Knight', paths: 'Road Building', windfall: 'Year of Plenty', corner: 'Monopoly' }[card]}.`);
       if (card === 'guard') { S.guards[p]++; moveTo(S, 'move'); awards(S); checkWin(S); }
       else if (card === 'paths') { S.free = Math.min(2, LIMIT.road - roadCount(S, p)); moveTo(S, 'roads'); }
@@ -255,11 +266,11 @@ const KE = (() => {
       need(isRes(res), 'No such good');
       if (S.phase === 'windfall') {
         need(S.bank[res], 'The bank has none');
-        gain(S, p, res); note(S, `${who(p)} took 1 ${RES[res]} from the bank.`);
+        tally(S, p, 'got', 'card', gain(S, p, res)); note(S, `${who(p)} took 1 ${RES[res]} from the bank.`);
         if (--S.picks <= 0) afterRobber(S);
       } else {
-        let got = 0; for (let q = 0; q < S.n; q++) if (q !== p) { got += S.hand[q][res]; S.hand[q][res] = 0; }
-        S.hand[p][res] += got; note(S, `${who(p)} took all the ${RES[res]} (${got}).`); afterRobber(S);
+        let got = 0; for (let q = 0; q < S.n; q++) if (q !== p) { got += S.hand[q][res]; tally(S, q, 'lost', 'card', S.hand[q][res]); S.hand[q][res] = 0; }
+        S.hand[p][res] += got; tally(S, p, 'got', 'card', got); note(S, `${who(p)} took all the ${RES[res]} (${got}).`); afterRobber(S);
       }
     },
     bank(S, p, { give, get }) {
@@ -268,7 +279,7 @@ const KE = (() => {
       const k = rate(S, p, give);
       need(S.hand[p][give] >= k, `You need ${k} ${RES[give]}`);
       need(S.bank[get], 'The bank has none');
-      S.hand[p][give] -= k; S.bank[give] += k; gain(S, p, get); note(S, `${who(p)} traded ${k} ${RES[give]} for 1 ${RES[get]} at the bank.`);
+      S.hand[p][give] -= k; S.bank[give] += k; tally(S, p, 'lost', 'trade', k); tally(S, p, 'got', 'trade', gain(S, p, get)); count(S, p, 'trades'); note(S, `${who(p)} traded ${k} ${RES[give]} for 1 ${RES[get]} at the bank.`);
     },
     offer(S, p, { give, want }) {
       need(!duel(S), 'No player trading in 1v1');
@@ -291,6 +302,7 @@ const KE = (() => {
         need(S.offer.yes.includes(q), 'They did not accept');
         const { give, want } = S.offer;
         give.forEach((k, g) => { S.hand[p][g] -= k; S.hand[q][g] += k; }); want.forEach((k, g) => { S.hand[q][g] -= k; S.hand[p][g] += k; });
+        for (const [a, out, in_] of [[p, give, want], [q, want, give]]) { tally(S, a, 'lost', 'trade', sum(out)); tally(S, a, 'got', 'trade', sum(in_)); count(S, a, 'trades'); }
         note(S, `${who(p)} traded ${names(give)} for ${names(want)} with ${who(q)}.`);
       } else note(S, `${who(p)} withdrew the offer.`);
       S.offer = null; moveTo(S, 'main');
@@ -303,6 +315,7 @@ const KE = (() => {
   function takeCard(S, p, q) {
     const pool = S.hand[q].flatMap((k, g) => Array(k).fill(g)), g = pool[random(S, pool.length)];
     S.hand[q][g]--; S.hand[p][g]++;
+    tally(S, q, 'lost', 'robber', 1); tally(S, p, 'got', 'robber', 1); count(S, q, 'robbed');
     note(S, `${who(p)} stole ${p === 0 || q === 0 ? RES[g] : 'a card'} from ${who(q)}.`);
   }
 

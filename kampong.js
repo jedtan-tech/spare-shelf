@@ -151,8 +151,9 @@
     let pop = null;
     const sheet = (title, ...kids) => h('div', { className: 'ct-pop', role: 'dialog', ariaLabel: title }, h('h3', {}, title), kids);
     const row = (...kids) => h('div', { className: 'row' }, ...kids);
-    if (ui.pop === 'rules') pop = sheet('Rules', h('p', {}, Games.kampong.rules), row(btn('Close', act(() => ui.pop = null))));
-    else if (ui.pop === 'log') pop = sheet('Turn history', h('div', { className: 'khist' }, [...S.history].reverse().map(x => h('div', {}, `${x.turn ? 'T' + x.turn : 'Setup'} · ${pretty(x.t)}`))), row(btn('Close', act(() => ui.pop = null))));
+    const reader = (title, body) => { const el = sheet(title, h('div', { className: 'kread' }, body), row(btn('Close', act(() => ui.pop = null)))); el.classList.add('long'); return el; };
+    if (ui.pop === 'rules') pop = reader('Rules', h('p', {}, Games.kampong.rules));
+    else if (ui.pop === 'log') pop = reader('Turn history', h('div', { className: 'khist' }, [...S.history].reverse().map(x => h('div', {}, `${x.turn ? 'T' + x.turn : 'Setup'} · ${pretty(x.t)}`))));
     else if (ui.pop === 'new') pop = sheet('Leave this game and start again?', row(btn('Start again', () => { clear(); App.restart(); }), btn('Keep playing', act(() => ui.pop = null), 'ghost')));
     else if (mine && S.phase === 'discard') {
       const left = (sum(me) >> 1) - sum(ui.drop);
